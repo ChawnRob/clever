@@ -361,6 +361,9 @@ export default function Home() {
   // PDF export dialog: which layers the user wants in the exported PDF
   const [showPdfDialog, setShowPdfDialog] = useState(false);
   const [pdfSelection, setPdfSelection] = useState<Set<LayerId>>(new Set());
+  // Optional caption/note printed under the PDF header (e.g. client or project name)
+  const PDF_CAPTION_MAX = 80;
+  const [pdfCaption, setPdfCaption] = useState("");
   // When non-null, the diagram renders ONLY these layers (used for capture)
   const [exportRenderLayers, setExportRenderLayers] = useState<LayerId[] | null>(
     null,
@@ -449,9 +452,11 @@ export default function Home() {
     }
   }, [activeLayer]);
 
-  const handleExportPdf = useCallback(async (layerIds: LayerId[]) => {
+  const handleExportPdf = useCallback(async (layerIds: LayerId[], caption = "") => {
     if (!diagramRef.current || layerIds.length === 0) return;
     const sorted = [...layerIds].sort((a, b) => a - b);
+    // Collapse whitespace and clamp length so the caption never overflows the header
+    const cleanCaption = caption.replace(/\s+/g, " ").trim().slice(0, PDF_CAPTION_MAX);
     setIsExportingPdf(true);
 
     // Re-render the diagram showing ONLY the selected layers, then wait for the
@@ -487,9 +492,10 @@ export default function Home() {
           ? `Layer 0${selectedObjs[0].id} — ${selectedObjs[0].name}`
           : selectedObjs.map((l) => `Layer 0${l.id}`).join("  ·  ");
 
-      // Page geometry (points)
+      // Page geometry (points) — header grows to fit an optional caption line
       const margin = 40;
-      const headerHeight = 70;
+      const captionLineHeight = 18;
+      const headerHeight = 70 + (cleanCaption ? captionLineHeight : 0);
       const pageWidth = 800;
       const contentWidth = pageWidth - margin * 2;
       const imgDisplayHeight = contentWidth * (img.height / img.width);
@@ -556,6 +562,14 @@ export default function Home() {
       doc.setFontSize(11);
       doc.setTextColor(110, 231, 183);
       doc.text(layerLabel.toUpperCase(), titleX, margin + 62);
+
+      // Optional caption / note (e.g. project or client name)
+      if (cleanCaption) {
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(11);
+        doc.setTextColor(212, 212, 216);
+        doc.text(cleanCaption, titleX, margin + 62 + captionLineHeight);
+      }
 
       // Diagram image
       doc.addImage(
@@ -884,8 +898,33 @@ export default function Home() {
                 </button>
               </div>
 
-              {/* Select all toggle */}
+              {/* Optional caption / note */}
               <div className="px-6 pt-4">
+                <label
+                  htmlFor="pdf-caption"
+                  className="block text-xs font-mono text-muted-foreground mb-1.5"
+                >
+                  Légende (optionnel)
+                </label>
+                <input
+                  id="pdf-caption"
+                  type="text"
+                  value={pdfCaption}
+                  onChange={(e) =>
+                    setPdfCaption(e.target.value.slice(0, PDF_CAPTION_MAX))
+                  }
+                  maxLength={PDF_CAPTION_MAX}
+                  placeholder="Nom du projet, du client, ou contexte…"
+                  data-testid="pdf-caption-input"
+                  className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/60 transition-colors"
+                />
+                <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
+                  {pdfCaption.length} / {PDF_CAPTION_MAX}
+                </span>
+              </div>
+
+              {/* Select all toggle */}
+              <div className="px-6 pt-2">
                 <button
                   onClick={toggleAllPdfLayers}
                   data-testid="pdf-select-all"
@@ -963,8 +1002,9 @@ export default function Home() {
                   <button
                     onClick={() => {
                       const layers = [...pdfSelection];
+                      const caption = pdfCaption;
                       setShowPdfDialog(false);
-                      handleExportPdf(layers);
+                      handleExportPdf(layers, caption);
                     }}
                     disabled={pdfSelection.size === 0}
                     data-testid="pdf-dialog-export"
