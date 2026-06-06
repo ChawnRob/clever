@@ -358,9 +358,10 @@ export default function Home() {
     getInitialTool(getInitialLayer()),
   );
 
-  // PDF export dialog: which layers the user wants in the exported PDF
-  const [showPdfDialog, setShowPdfDialog] = useState(false);
-  const [pdfSelection, setPdfSelection] = useState<Set<LayerId>>(new Set());
+  // Export dialog: which layers the user wants in the exported file, and the
+  // target format ("png" or "pdf"). Null means the dialog is closed.
+  const [exportFormat, setExportFormat] = useState<"png" | "pdf" | null>(null);
+  const [exportSelection, setExportSelection] = useState<Set<LayerId>>(new Set());
   // Optional caption/note printed under the PDF header (e.g. client or project name)
   const PDF_CAPTION_MAX = 80;
   const [pdfCaption, setPdfCaption] = useState("");
@@ -369,17 +370,20 @@ export default function Home() {
     null,
   );
 
-  const openPdfDialog = useCallback(() => {
-    const initial =
-      activeLayer !== null
-        ? new Set<LayerId>([activeLayer])
-        : new Set<LayerId>(LAYERS.map((l) => l.id));
-    setPdfSelection(initial);
-    setShowPdfDialog(true);
-  }, [activeLayer]);
+  const openExportDialog = useCallback(
+    (format: "png" | "pdf") => {
+      const initial =
+        activeLayer !== null
+          ? new Set<LayerId>([activeLayer])
+          : new Set<LayerId>(LAYERS.map((l) => l.id));
+      setExportSelection(initial);
+      setExportFormat(format);
+    },
+    [activeLayer],
+  );
 
-  const togglePdfLayer = useCallback((id: LayerId) => {
-    setPdfSelection((prev) => {
+  const toggleExportLayer = useCallback((id: LayerId) => {
+    setExportSelection((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -387,8 +391,8 @@ export default function Home() {
     });
   }, []);
 
-  const toggleAllPdfLayers = useCallback(() => {
-    setPdfSelection((prev) =>
+  const toggleAllExportLayers = useCallback(() => {
+    setExportSelection((prev) =>
       prev.size === LAYERS.length
         ? new Set<LayerId>()
         : new Set<LayerId>(LAYERS.map((l) => l.id)),
@@ -429,9 +433,18 @@ export default function Home() {
     }
   }, [selectedTool]);
 
-  const handleExportPng = useCallback(async () => {
-    if (!diagramRef.current) return;
+  const handleExportPng = useCallback(async (layerIds: LayerId[]) => {
+    if (!diagramRef.current || layerIds.length === 0) return;
+    const sorted = [...layerIds].sort((a, b) => a - b);
     setIsExporting(true);
+
+    // Re-render the diagram showing ONLY the selected layers, then wait for the
+    // DOM to flush + paint so html-to-image captures the correct subset.
+    flushSync(() => setExportRenderLayers(sorted));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+
     try {
       const dataUrl = await toPng(diagramRef.current, {
         backgroundColor: "#09090b",
@@ -441,16 +454,22 @@ export default function Home() {
         },
       });
       const link = document.createElement("a");
-      const layerSuffix = activeLayer ? `-layer-0${activeLayer}` : "-all-layers";
+      const layerSuffix =
+        sorted.length === LAYERS.length
+          ? "-all-layers"
+          : sorted.length === 1
+            ? `-layer-0${sorted[0]}`
+            : `-layers-${sorted.map((id) => `0${id}`).join("-")}`;
       link.download = `orchestration-hub${layerSuffix}.png`;
       link.href = dataUrl;
       link.click();
     } catch (err) {
       console.error("Export failed:", err);
     } finally {
+      setExportRenderLayers(null);
       setIsExporting(false);
     }
-  }, [activeLayer]);
+  }, []);
 
   const handleExportPdf = useCallback(async (layerIds: LayerId[], caption = "") => {
     if (!diagramRef.current || layerIds.length === 0) return;
@@ -713,7 +732,7 @@ export default function Home() {
           </button>
 
           <button
-            onClick={handleExportPng}
+            onClick={() => openExportDialog("png")}
             disabled={isExporting}
             data-testid="export-png-btn"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -723,7 +742,7 @@ export default function Home() {
           </button>
 
           <button
-            onClick={openPdfDialog}
+            onClick={() => openExportDialog("pdf")}
             disabled={isExportingPdf}
             data-testid="export-pdf-btn"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -854,15 +873,15 @@ export default function Home() {
         </footer>
       </div>
 
-      {/* PDF Export Dialog — pick which layers to include */}
+      {/* Export Dialog — pick which layers to include (PNG or PDF) */}
       <AnimatePresence>
-        {showPdfDialog && (
+        {exportFormat !== null && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setShowPdfDialog(false)}
+              onClick={() => setExportFormat(null)}
               className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50"
             />
             <motion.div
@@ -882,14 +901,18 @@ export default function Home() {
                     <Layers className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg font-bold">Exporter en PDF</h2>
+                    <h2 className="text-lg font-bold">
+                      {exportFormat === "png"
+                        ? "Exporter en PNG"
+                        : "Exporter en PDF"}
+                    </h2>
                     <p className="text-xs text-muted-foreground">
                       Sélectionnez les couches à inclure
                     </p>
                   </div>
                 </div>
                 <button
-                  onClick={() => setShowPdfDialog(false)}
+                  onClick={() => setExportFormat(null)}
                   className="p-2 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                   data-testid="pdf-dialog-close"
                   aria-label="Fermer"
@@ -898,39 +921,41 @@ export default function Home() {
                 </button>
               </div>
 
-              {/* Optional caption / note */}
-              <div className="px-6 pt-4">
-                <label
-                  htmlFor="pdf-caption"
-                  className="block text-xs font-mono text-muted-foreground mb-1.5"
-                >
-                  Légende (optionnel)
-                </label>
-                <input
-                  id="pdf-caption"
-                  type="text"
-                  value={pdfCaption}
-                  onChange={(e) =>
-                    setPdfCaption(e.target.value.slice(0, PDF_CAPTION_MAX))
-                  }
-                  maxLength={PDF_CAPTION_MAX}
-                  placeholder="Nom du projet, du client, ou contexte…"
-                  data-testid="pdf-caption-input"
-                  className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/60 transition-colors"
-                />
-                <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
-                  {pdfCaption.length} / {PDF_CAPTION_MAX}
-                </span>
-              </div>
+              {/* Optional caption / note (PDF only) */}
+              {exportFormat === "pdf" && (
+                <div className="px-6 pt-4">
+                  <label
+                    htmlFor="pdf-caption"
+                    className="block text-xs font-mono text-muted-foreground mb-1.5"
+                  >
+                    Légende (optionnel)
+                  </label>
+                  <input
+                    id="pdf-caption"
+                    type="text"
+                    value={pdfCaption}
+                    onChange={(e) =>
+                      setPdfCaption(e.target.value.slice(0, PDF_CAPTION_MAX))
+                    }
+                    maxLength={PDF_CAPTION_MAX}
+                    placeholder="Nom du projet, du client, ou contexte…"
+                    data-testid="pdf-caption-input"
+                    className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/60 transition-colors"
+                  />
+                  <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
+                    {pdfCaption.length} / {PDF_CAPTION_MAX}
+                  </span>
+                </div>
+              )}
 
               {/* Select all toggle */}
               <div className="px-6 pt-2">
                 <button
-                  onClick={toggleAllPdfLayers}
+                  onClick={toggleAllExportLayers}
                   data-testid="pdf-select-all"
                   className="text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  {pdfSelection.size === LAYERS.length
+                  {exportSelection.size === LAYERS.length
                     ? "Tout désélectionner"
                     : "Tout sélectionner"}
                 </button>
@@ -940,11 +965,11 @@ export default function Home() {
               <ScrollArea className="flex-1 px-6 py-4">
                 <div className="flex flex-col gap-2">
                   {LAYERS.map((layer) => {
-                    const checked = pdfSelection.has(layer.id);
+                    const checked = exportSelection.has(layer.id);
                     return (
                       <button
                         key={layer.id}
-                        onClick={() => togglePdfLayer(layer.id)}
+                        onClick={() => toggleExportLayer(layer.id)}
                         data-testid={`pdf-layer-${layer.id}`}
                         aria-pressed={checked}
                         className={`flex items-center gap-3 p-3 rounded-lg border text-left transition-all ${
@@ -988,12 +1013,12 @@ export default function Home() {
               {/* Dialog footer */}
               <div className="p-6 border-t border-border flex items-center justify-between gap-3">
                 <span className="text-xs text-muted-foreground font-mono">
-                  {pdfSelection.size} / {LAYERS.length} sélectionnée
-                  {pdfSelection.size > 1 ? "s" : ""}
+                  {exportSelection.size} / {LAYERS.length} sélectionnée
+                  {exportSelection.size > 1 ? "s" : ""}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={() => setShowPdfDialog(false)}
+                    onClick={() => setExportFormat(null)}
                     data-testid="pdf-dialog-cancel"
                     className="px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
                   >
@@ -1001,16 +1026,25 @@ export default function Home() {
                   </button>
                   <button
                     onClick={() => {
-                      const layers = [...pdfSelection];
+                      const layers = [...exportSelection];
+                      const format = exportFormat;
                       const caption = pdfCaption;
-                      setShowPdfDialog(false);
-                      handleExportPdf(layers, caption);
+                      setExportFormat(null);
+                      if (format === "png") {
+                        handleExportPng(layers);
+                      } else {
+                        handleExportPdf(layers, caption);
+                      }
                     }}
-                    disabled={pdfSelection.size === 0}
+                    disabled={exportSelection.size === 0}
                     data-testid="pdf-dialog-export"
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-primary bg-primary text-primary-foreground hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <FileDown className="w-4 h-4" />
+                    {exportFormat === "png" ? (
+                      <Download className="w-4 h-4" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
                     Exporter
                   </button>
                 </div>
