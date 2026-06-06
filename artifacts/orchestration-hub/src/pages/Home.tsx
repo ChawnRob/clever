@@ -304,19 +304,30 @@ export default function Home() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Initialize activeLayer from URL query param
+  // Initialize activeLayer from URL query param, falling back to localStorage
   const getInitialLayer = (): LayerId | null => {
     const params = new URLSearchParams(window.location.search);
     const layer = params.get("layer");
-    const num = Number(layer);
-    if (num >= 1 && num <= 6) return num as LayerId;
+    if (layer !== null) {
+      const num = Number(layer);
+      if (num >= 1 && num <= 6) return num as LayerId;
+      return null;
+    }
+    // No URL param present — restore saved preference from localStorage
+    try {
+      const stored = localStorage.getItem("activeLayer");
+      const num = Number(stored);
+      if (num >= 1 && num <= 6) return num as LayerId;
+    } catch {
+      // localStorage unavailable — ignore
+    }
     return null;
   };
 
   const [activeLayer, setActiveLayer] = useState<LayerId | null>(getInitialLayer);
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
 
-  // Sync active layer to URL
+  // Sync active layer to URL and persist the preference to localStorage
   useEffect(() => {
     const url = new URL(window.location.href);
     if (activeLayer !== null) {
@@ -325,6 +336,16 @@ export default function Home() {
       url.searchParams.delete("layer");
     }
     window.history.replaceState({}, "", url.toString());
+
+    try {
+      if (activeLayer !== null) {
+        localStorage.setItem("activeLayer", String(activeLayer));
+      } else {
+        localStorage.removeItem("activeLayer");
+      }
+    } catch {
+      // localStorage unavailable — ignore
+    }
   }, [activeLayer]);
 
   const handleExportPng = useCallback(async () => {
