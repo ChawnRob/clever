@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   SiBitwarden,
@@ -29,9 +29,13 @@ import {
   TestTube,
   Users,
   Search,
+  Download,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { toPng } from "html-to-image";
 
 // Types
 type LayerId = 1 | 2 | 3 | 4 | 5 | 6;
@@ -293,8 +297,63 @@ const LAYERS: Layer[] = [
 ];
 
 export default function Home() {
-  const [activeLayer, setActiveLayer] = useState<LayerId | null>(null);
+  const diagramRef = useRef<HTMLDivElement>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Initialize activeLayer from URL query param
+  const getInitialLayer = (): LayerId | null => {
+    const params = new URLSearchParams(window.location.search);
+    const layer = params.get("layer");
+    const num = Number(layer);
+    if (num >= 1 && num <= 6) return num as LayerId;
+    return null;
+  };
+
+  const [activeLayer, setActiveLayer] = useState<LayerId | null>(getInitialLayer);
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
+
+  // Sync active layer to URL
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (activeLayer !== null) {
+      url.searchParams.set("layer", String(activeLayer));
+    } else {
+      url.searchParams.delete("layer");
+    }
+    window.history.replaceState({}, "", url.toString());
+  }, [activeLayer]);
+
+  const handleExportPng = useCallback(async () => {
+    if (!diagramRef.current) return;
+    setIsExporting(true);
+    try {
+      const dataUrl = await toPng(diagramRef.current, {
+        backgroundColor: "#09090b",
+        pixelRatio: 2,
+        style: {
+          borderRadius: "0",
+        },
+      });
+      const link = document.createElement("a");
+      const layerSuffix = activeLayer ? `-layer-0${activeLayer}` : "-all-layers";
+      link.download = `orchestration-hub${layerSuffix}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch (err) {
+      console.error("Export failed:", err);
+    } finally {
+      setIsExporting(false);
+    }
+  }, [activeLayer]);
+
+  const handleCopyLink = useCallback(() => {
+    const url = new URL(window.location.href);
+    navigator.clipboard.writeText(url.toString()).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }, []);
 
   return (
     <div className="min-h-screen bg-background text-foreground overflow-x-hidden selection:bg-primary selection:text-primary-foreground relative font-sans">
@@ -337,7 +396,7 @@ export default function Home() {
         </header>
 
         {/* Legend / Filter */}
-        <div className="flex flex-wrap justify-center gap-3 mb-16">
+        <div className="flex flex-wrap justify-center gap-3 mb-6">
           <button
             onClick={() => setActiveLayer(null)}
             className={`px-4 py-2 rounded-md text-sm font-mono border transition-all ${
@@ -375,8 +434,39 @@ export default function Home() {
           })}
         </div>
 
-        {/* Interactive Architecture Diagram */}
-        <div className="relative">
+        {/* Export / Share toolbar */}
+        <div className="flex justify-center gap-3 mb-16">
+          <button
+            onClick={handleCopyLink}
+            data-testid="copy-link-btn"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+          >
+            {copied ? (
+              <>
+                <Check className="w-4 h-4 text-green-500" />
+                <span className="text-green-500">Lien copié !</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                Copier le lien
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={handleExportPng}
+            disabled={isExporting}
+            data-testid="export-png-btn"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Download className="w-4 h-4" />
+            {isExporting ? "Export en cours…" : "Exporter PNG"}
+          </button>
+        </div>
+
+        {/* Interactive Architecture Diagram — captured for PNG export */}
+        <div ref={diagramRef} className="relative bg-background p-4 rounded-xl">
           {/* Animated Flow Lines (Simplified representation via CSS/SVG) */}
           <div className="absolute inset-0 pointer-events-none opacity-30 z-0">
              {/* We simulate connections with a single SVG covering the area */}
