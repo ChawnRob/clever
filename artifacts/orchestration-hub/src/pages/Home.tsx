@@ -33,7 +33,9 @@ import {
   Copy,
   Check,
   FileDown,
+  Layers,
 } from "lucide-react";
+import { flushSync } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toPng } from "html-to-image";
@@ -327,6 +329,40 @@ export default function Home() {
   const [activeLayer, setActiveLayer] = useState<LayerId | null>(getInitialLayer);
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
 
+  // PDF export dialog: which layers the user wants in the exported PDF
+  const [showPdfDialog, setShowPdfDialog] = useState(false);
+  const [pdfSelection, setPdfSelection] = useState<Set<LayerId>>(new Set());
+  // When non-null, the diagram renders ONLY these layers (used for capture)
+  const [exportRenderLayers, setExportRenderLayers] = useState<LayerId[] | null>(
+    null,
+  );
+
+  const openPdfDialog = useCallback(() => {
+    const initial =
+      activeLayer !== null
+        ? new Set<LayerId>([activeLayer])
+        : new Set<LayerId>(LAYERS.map((l) => l.id));
+    setPdfSelection(initial);
+    setShowPdfDialog(true);
+  }, [activeLayer]);
+
+  const togglePdfLayer = useCallback((id: LayerId) => {
+    setPdfSelection((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleAllPdfLayers = useCallback(() => {
+    setPdfSelection((prev) =>
+      prev.size === LAYERS.length
+        ? new Set<LayerId>()
+        : new Set<LayerId>(LAYERS.map((l) => l.id)),
+    );
+  }, []);
+
   // Sync active layer to URL and persist the preference to localStorage
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -371,9 +407,18 @@ export default function Home() {
     }
   }, [activeLayer]);
 
-  const handleExportPdf = useCallback(async () => {
-    if (!diagramRef.current) return;
+  const handleExportPdf = useCallback(async (layerIds: LayerId[]) => {
+    if (!diagramRef.current || layerIds.length === 0) return;
+    const sorted = [...layerIds].sort((a, b) => a - b);
     setIsExportingPdf(true);
+
+    // Re-render the diagram showing ONLY the selected layers, then wait for the
+    // DOM to flush + paint so html-to-image captures the correct subset.
+    flushSync(() => setExportRenderLayers(sorted));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+
     try {
       const bg = "#09090b";
       const dataUrl = await toPng(diagramRef.current, {
@@ -392,12 +437,13 @@ export default function Home() {
         img.src = dataUrl;
       });
 
-      const activeLayerObj = activeLayer
-        ? LAYERS.find((l) => l.id === activeLayer)
-        : null;
-      const layerLabel = activeLayerObj
-        ? `Layer 0${activeLayerObj.id} — ${activeLayerObj.name}`
-        : "Toutes les couches";
+      const allSelected = sorted.length === LAYERS.length;
+      const selectedObjs = LAYERS.filter((l) => sorted.includes(l.id));
+      const layerLabel = allSelected
+        ? "Toutes les couches"
+        : sorted.length === 1
+          ? `Layer 0${selectedObjs[0].id} — ${selectedObjs[0].name}`
+          : selectedObjs.map((l) => `Layer 0${l.id}`).join("  ·  ");
 
       // Page geometry (points)
       const margin = 40;
@@ -489,14 +535,19 @@ export default function Home() {
         pageHeight - margin + 4,
       );
 
-      const layerSuffix = activeLayer ? `-layer-0${activeLayer}` : "-all-layers";
+      const layerSuffix = allSelected
+        ? "-all-layers"
+        : sorted.length === 1
+          ? `-layer-0${sorted[0]}`
+          : `-layers-${sorted.map((id) => `0${id}`).join("-")}`;
       doc.save(`orchestration-hub${layerSuffix}.pdf`);
     } catch (err) {
       console.error("PDF export failed:", err);
     } finally {
+      setExportRenderLayers(null);
       setIsExportingPdf(false);
     }
-  }, [activeLayer]);
+  }, []);
 
   const handleCopyLink = useCallback(() => {
     const url = new URL(window.location.href);
@@ -616,7 +667,7 @@ export default function Home() {
           </button>
 
           <button
-            onClick={handleExportPdf}
+            onClick={openPdfDialog}
             disabled={isExportingPdf}
             data-testid="export-pdf-btn"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -665,8 +716,12 @@ export default function Home() {
 
           <div className="flex flex-col gap-12 relative z-10">
             {LAYERS.map((layer, layerIndex) => {
-              const isFaded = activeLayer !== null && activeLayer !== layer.id;
-              
+              const isExportMode = exportRenderLayers !== null;
+              const hiddenForExport =
+                isExportMode && !exportRenderLayers.includes(layer.id);
+              const isFaded =
+                !isExportMode && activeLayer !== null && activeLayer !== layer.id;
+
               return (
                 <motion.div 
                   key={layer.id}
@@ -674,7 +729,7 @@ export default function Home() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: "-100px" }}
                   transition={{ duration: 0.5, delay: layerIndex * 0.1 }}
-                  className={`transition-opacity duration-500 ${isFaded ? "opacity-20 pointer-events-none grayscale" : "opacity-100"}`}
+                  className={`transition-opacity duration-500 ${hiddenForExport ? "hidden" : isFaded ? "opacity-20 pointer-events-none grayscale" : "opacity-100"}`}
                 >
                   <div className="flex flex-col md:flex-row gap-6 items-start">
                     
@@ -742,6 +797,146 @@ export default function Home() {
           <p>Stack 100% open-source · Self-hosted · Souverain</p>
         </footer>
       </div>
+
+      {/* PDF Export Dialog — pick which layers to include */}
+      <AnimatePresence>
+        {showPdfDialog && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowPdfDialog(false)}
+              className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              role="dialog"
+              aria-modal="true"
+              data-testid="pdf-export-dialog"
+              className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-md bg-card border border-border rounded-xl shadow-2xl z-50 flex flex-col max-h-[85vh]"
+            >
+              {/* Dialog header */}
+              <div className="p-6 border-b border-border flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-md bg-muted text-primary">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold">Exporter en PDF</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Sélectionnez les couches à inclure
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowPdfDialog(false)}
+                  className="p-2 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  data-testid="pdf-dialog-close"
+                  aria-label="Fermer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Select all toggle */}
+              <div className="px-6 pt-4">
+                <button
+                  onClick={toggleAllPdfLayers}
+                  data-testid="pdf-select-all"
+                  className="text-xs font-mono text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  {pdfSelection.size === LAYERS.length
+                    ? "Tout désélectionner"
+                    : "Tout sélectionner"}
+                </button>
+              </div>
+
+              {/* Layer checkboxes */}
+              <ScrollArea className="flex-1 px-6 py-4">
+                <div className="flex flex-col gap-2">
+                  {LAYERS.map((layer) => {
+                    const checked = pdfSelection.has(layer.id);
+                    return (
+                      <button
+                        key={layer.id}
+                        onClick={() => togglePdfLayer(layer.id)}
+                        data-testid={`pdf-layer-${layer.id}`}
+                        aria-pressed={checked}
+                        className={`flex items-center gap-3 p-3 rounded-lg border text-left transition-all ${
+                          checked
+                            ? "border-primary/40 bg-primary/5"
+                            : "border-border bg-background hover:border-muted-foreground/40"
+                        }`}
+                      >
+                        <span
+                          className={`shrink-0 w-5 h-5 rounded flex items-center justify-center border transition-colors ${
+                            checked
+                              ? "bg-primary border-primary text-primary-foreground"
+                              : "border-border bg-card"
+                          }`}
+                        >
+                          {checked && <Check className="w-3.5 h-3.5" />}
+                        </span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: `var(--color-layer-${layer.id})`,
+                          }}
+                        />
+                        <span className="min-w-0">
+                          <span
+                            className="block font-mono text-[10px] uppercase tracking-wider"
+                            style={{ color: `var(--color-layer-${layer.id})` }}
+                          >
+                            Layer 0{layer.id}
+                          </span>
+                          <span className="block text-sm font-medium truncate">
+                            {layer.name}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+
+              {/* Dialog footer */}
+              <div className="p-6 border-t border-border flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground font-mono">
+                  {pdfSelection.size} / {LAYERS.length} sélectionnée
+                  {pdfSelection.size > 1 ? "s" : ""}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowPdfDialog(false)}
+                    data-testid="pdf-dialog-cancel"
+                    className="px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    onClick={() => {
+                      const layers = [...pdfSelection];
+                      setShowPdfDialog(false);
+                      handleExportPdf(layers);
+                    }}
+                    disabled={pdfSelection.size === 0}
+                    data-testid="pdf-dialog-export"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-primary bg-primary text-primary-foreground hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <FileDown className="w-4 h-4" />
+                    Exporter
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Detail Panel */}
       <AnimatePresence>
