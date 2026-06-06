@@ -1,0 +1,582 @@
+import React, { useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  SiBitwarden,
+  SiCalendly,
+  SiFigma,
+  SiNotion,
+  SiN8N,
+  SiZapier,
+} from "react-icons/si";
+import {
+  Server,
+  Activity,
+  Workflow,
+  Network,
+  Settings,
+  X,
+  Code,
+  TerminalSquare,
+  Database,
+  Link as LinkIcon,
+  Mic,
+  Image as ImageIcon,
+  Cpu,
+  BrainCircuit,
+  MessageSquare,
+  Repeat,
+  History,
+  TestTube,
+  Users,
+  Search,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
+// Types
+type LayerId = 1 | 2 | 3 | 4 | 5 | 6;
+
+interface Tool {
+  id: string;
+  name: string;
+  categoryBadge: string;
+  description: string;
+  replaces?: string;
+  role: string;
+  icon: React.ElementType;
+}
+
+interface Layer {
+  id: LayerId;
+  name: string;
+  color: string;
+  tools: Tool[];
+}
+
+const LAYERS: Layer[] = [
+  {
+    id: 1,
+    name: "Productivité & Collaboration",
+    color: "bg-layer-1",
+    tools: [
+      {
+        id: "bitwarden",
+        name: "Bitwarden",
+        categoryBadge: "Security",
+        description: "Gestionnaire de mots de passe open-source avec chiffrement de bout en bout.",
+        replaces: "LastPass / 1Password",
+        role: "Sécurise l'ensemble de l'accès aux autres outils.",
+        icon: SiBitwarden,
+      },
+      {
+        id: "cal",
+        name: "Cal.com",
+        categoryBadge: "Scheduling",
+        description: "Plateforme de planification de calendrier open-source.",
+        replaces: "Calendly",
+        role: "Gestion du temps et intégration avec les workflows d'automatisation.",
+        icon: SiCalendly,
+      },
+      {
+        id: "penpot",
+        name: "Penpot",
+        categoryBadge: "Design",
+        description: "Outil de design et prototypage collaboratif open-source.",
+        replaces: "Figma",
+        role: "Conception visuelle des interfaces avant implémentation.",
+        icon: SiFigma,
+      },
+      {
+        id: "appflowy",
+        name: "AppFlowy / Affine",
+        categoryBadge: "Workspace",
+        description: "Alternative open-source pour la prise de notes et la gestion de projet.",
+        replaces: "Notion",
+        role: "Centre de connaissance et hub documentaire de l'organisation.",
+        icon: SiNotion,
+      },
+      {
+        id: "plausible",
+        name: "Plausible",
+        categoryBadge: "Analytics",
+        description: "Analytique web légère et respectueuse de la vie privée.",
+        replaces: "Google Analytics",
+        role: "Suivi du trafic web sans compromettre les données utilisateurs.",
+        icon: Activity,
+      },
+    ],
+  },
+  {
+    id: 2,
+    name: "Automatisation & Intégration",
+    color: "bg-layer-2",
+    tools: [
+      {
+        id: "n8n",
+        name: "N8N",
+        categoryBadge: "Automation",
+        description: "Outil d'automatisation de flux de travail puissant et hébergeable.",
+        replaces: "Zapier / Make",
+        role: "Le système nerveux central qui relie toutes les applications.",
+        icon: SiN8N,
+      },
+      {
+        id: "rest",
+        name: "REST API",
+        categoryBadge: "Interface",
+        description: "Contrat d'interface universel pour les microservices.",
+        role: "Permet la communication standardisée entre les différents nœuds.",
+        icon: Network,
+      },
+      {
+        id: "ytdlp",
+        name: "yt-dlp",
+        categoryBadge: "Extraction",
+        description: "Outil en ligne de commande pour extraire des médias depuis de multiples plateformes.",
+        replaces: "Proprietary downloaders",
+        role: "Alimente le pipeline de données avec des médias externes.",
+        icon: Server,
+      },
+    ],
+  },
+  {
+    id: 3,
+    name: "IA & Outils Media",
+    color: "bg-layer-3",
+    tools: [
+      {
+        id: "whisper",
+        name: "Whisper",
+        categoryBadge: "Speech-to-Text",
+        description: "Modèle de reconnaissance vocale robuste et multilingue.",
+        replaces: "Otter.ai",
+        role: "Transcrit l'audio pour alimenter les bases vectorielles et le pipeline ML.",
+        icon: Mic,
+      },
+      {
+        id: "fooocus",
+        name: "Fooocus",
+        categoryBadge: "Image Gen",
+        description: "Génération d'images simplifiée basée sur Stable Diffusion.",
+        replaces: "Midjourney",
+        role: "Création d'assets visuels à la volée ou intégrés dans des workflows.",
+        icon: ImageIcon,
+      },
+      {
+        id: "ollama",
+        name: "Ollama / SLM",
+        categoryBadge: "LLM",
+        description: "Exécution locale de grands modèles de langage.",
+        replaces: "ChatGPT API / Claude",
+        role: "Le cerveau local pour le raisonnement, la génération et l'orchestration.",
+        icon: BrainCircuit,
+      },
+    ],
+  },
+  {
+    id: 4,
+    name: "Infrastructure Dev",
+    color: "bg-layer-4",
+    tools: [
+      {
+        id: "python",
+        name: "Python + SQL + Bash",
+        categoryBadge: "Scripting",
+        description: "Trio de langages pour le traitement de données et l'automatisation système.",
+        role: "Les fondations de la logique sur mesure et des scripts glue.",
+        icon: TerminalSquare,
+      },
+      {
+        id: "vscode",
+        name: "VS Code + CLI",
+        categoryBadge: "Environment",
+        description: "Environnement de développement extensible et terminal natif.",
+        role: "L'interface directe du développeur avec le code et les serveurs.",
+        icon: Code,
+      },
+    ],
+  },
+  {
+    id: 5,
+    name: "Pipeline ML/AI",
+    color: "bg-layer-5",
+    tools: [
+      {
+        id: "active-learning",
+        name: "Active Learning",
+        categoryBadge: "Pipeline",
+        description: "Boucle d'apprentissage continu pour améliorer les modèles au fil du temps.",
+        role: "S'assure que les modèles restent pertinents avec de nouvelles données.",
+        icon: Repeat,
+      },
+      {
+        id: "tag-vector",
+        name: "TAG + Vector DB",
+        categoryBadge: "Retrieval",
+        description: "Retrieval Augmenté par Graphes et stockage vectoriel.",
+        role: "Fournit la mémoire sémantique et relationnelle aux agents IA.",
+        icon: Database,
+      },
+      {
+        id: "dvc",
+        name: "Data Versioning",
+        categoryBadge: "MLOps",
+        description: "Système de contrôle de version pour les datasets et modèles ML.",
+        role: "Garantit la reproductibilité des expérimentations ML.",
+        icon: History,
+      },
+      {
+        id: "prompt-versioning",
+        name: "Prompt Versioning",
+        categoryBadge: "Evaluation",
+        description: "Itération et tests A/B systématiques sur les prompts.",
+        role: "Optimisation de l'interaction avec les LLMs.",
+        icon: TestTube,
+      },
+      {
+        id: "fine-tune",
+        name: "Fine-tune Domain",
+        categoryBadge: "Training",
+        description: "Spécialisation des modèles sur des connaissances métier spécifiques.",
+        role: "Adaptation des SLMs aux tâches expertes.",
+        icon: Cpu,
+      },
+      {
+        id: "memory",
+        name: "Context Engine",
+        categoryBadge: "Memory",
+        description: "Gestion avancée de la mémoire et compression de contexte.",
+        role: "Permet aux agents de gérer de longues conversations sans oublier.",
+        icon: Search,
+      },
+    ],
+  },
+  {
+    id: 6,
+    name: "Orchestration Patterns",
+    color: "bg-layer-6",
+    tools: [
+      {
+        id: "tool-calling",
+        name: "Tool Calling",
+        categoryBadge: "Pattern",
+        description: "Capacité des LLMs à exécuter des fonctions définies (API, scripts).",
+        role: "Fait le pont entre le raisonnement IA et l'action concrète.",
+        icon: LinkIcon,
+      },
+      {
+        id: "hitl",
+        name: "Human-in-the-Loop",
+        categoryBadge: "Governance",
+        description: "Validation et intervention humaine dans les processus automatisés.",
+        role: "Garantit la sécurité et l'alignement éthique des actions critiques.",
+        icon: Users,
+      },
+      {
+        id: "multi-agent",
+        name: "Multi-Agent Orchestration",
+        categoryBadge: "System",
+        description: "Système coordonnant plusieurs agents spécialisés.",
+        role: "Résout des problèmes complexes via la division du travail.",
+        icon: Workflow,
+      },
+      {
+        id: "mcp",
+        name: "MCP",
+        categoryBadge: "Protocol",
+        description: "Model Context Protocol pour standardiser l'accès aux outils.",
+        role: "Unifie l'interface entre les LLMs et les outils externes.",
+        icon: Settings,
+      },
+    ],
+  },
+];
+
+export default function Home() {
+  const [activeLayer, setActiveLayer] = useState<LayerId | null>(null);
+  const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
+
+  return (
+    <div className="min-h-screen bg-background text-foreground overflow-x-hidden selection:bg-primary selection:text-primary-foreground relative font-sans">
+      
+      {/* Background elements */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <div className="absolute top-0 left-0 w-full h-[50vh] bg-gradient-to-b from-primary/5 to-transparent"></div>
+      </div>
+
+      <div className="max-w-6xl mx-auto px-4 py-16 relative z-10">
+        
+        {/* Header */}
+        <header className="mb-24 text-center">
+          <motion.div
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="flex flex-col items-center"
+          >
+            <div className="inline-flex items-center gap-3 px-3 py-1.5 rounded-full border border-primary/20 bg-primary/5 text-primary text-sm font-medium mb-6">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
+              </span>
+              Système Actif
+            </div>
+            
+            <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-4 text-foreground font-mono uppercase">
+              Open-Source<br />
+              <span className="text-primary">Orchestration</span> Hub
+            </h1>
+            
+            <h2 className="text-xl md:text-2xl text-muted-foreground mb-6 font-medium">
+              Votre stack souverain — du mot de passe au multi-agent
+            </h2>
+            
+            <p className="max-w-2xl text-muted-foreground/80 leading-relaxed mx-auto">
+              Un schéma complet d'orchestration d'outils open-source. De la productivité quotidienne aux pipelines d'IA avancés.
+            </p>
+          </motion.div>
+        </header>
+
+        {/* Legend / Filter */}
+        <div className="flex flex-wrap justify-center gap-3 mb-16">
+          <button
+            onClick={() => setActiveLayer(null)}
+            className={`px-4 py-2 rounded-md text-sm font-mono border transition-all ${
+              activeLayer === null 
+                ? "bg-foreground text-background border-foreground shadow-[0_0_15px_rgba(255,255,255,0.1)]" 
+                : "bg-card border-border hover:border-muted-foreground/50 text-muted-foreground"
+            }`}
+            data-testid="filter-all"
+          >
+            ALL_LAYERS
+          </button>
+          
+          {LAYERS.map((layer) => {
+            const isActive = activeLayer === layer.id;
+            return (
+              <button
+                key={layer.id}
+                onClick={() => setActiveLayer(layer.id)}
+                className={`px-4 py-2 rounded-md text-sm font-mono border transition-all flex items-center gap-2`}
+                style={{
+                  backgroundColor: isActive ? `var(--color-layer-${layer.id})` : 'var(--card)',
+                  borderColor: isActive ? `var(--color-layer-${layer.id})` : 'var(--border)',
+                  color: isActive ? '#000' : 'hsl(var(--muted-foreground))',
+                  boxShadow: isActive ? `0 0 20px var(--color-layer-${layer.id})` : 'none',
+                }}
+                data-testid={`filter-layer-${layer.id}`}
+              >
+                <div 
+                  className="w-2 h-2 rounded-full" 
+                  style={{ backgroundColor: isActive ? '#000' : `var(--color-layer-${layer.id})` }}
+                />
+                L{layer.id}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Interactive Architecture Diagram */}
+        <div className="relative">
+          {/* Animated Flow Lines (Simplified representation via CSS/SVG) */}
+          <div className="absolute inset-0 pointer-events-none opacity-30 z-0">
+             {/* We simulate connections with a single SVG covering the area */}
+             <svg className="w-full h-full" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+               <defs>
+                 <linearGradient id="lineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                   <stop offset="0%" stopColor="var(--color-layer-2)" />
+                   <stop offset="100%" stopColor="var(--color-layer-3)" />
+                 </linearGradient>
+                 <linearGradient id="lineGrad2" x1="0%" y1="0%" x2="0%" y2="100%">
+                   <stop offset="0%" stopColor="var(--color-layer-3)" />
+                   <stop offset="100%" stopColor="var(--color-layer-5)" />
+                 </linearGradient>
+               </defs>
+               <motion.path
+                 d="M 500 80 L 500 300 M 200 200 L 200 400 M 800 300 L 800 600 M 350 450 L 650 700 M 150 550 L 850 800"
+                 stroke="url(#lineGrad)"
+                 strokeWidth="2"
+                 strokeDasharray="4 8"
+                 fill="none"
+                 animate={{ strokeDashoffset: [0, -100] }}
+                 transition={{ duration: 5, repeat: Infinity, ease: "linear" }}
+               />
+               <motion.path
+                 d="M 300 600 L 700 900 M 500 700 L 500 950"
+                 stroke="url(#lineGrad2)"
+                 strokeWidth="1.5"
+                 strokeDasharray="3 10"
+                 fill="none"
+                 animate={{ strokeDashoffset: [0, -80] }}
+                 transition={{ duration: 7, repeat: Infinity, ease: "linear", delay: 1 }}
+               />
+             </svg>
+          </div>
+
+          <div className="flex flex-col gap-12 relative z-10">
+            {LAYERS.map((layer, layerIndex) => {
+              const isFaded = activeLayer !== null && activeLayer !== layer.id;
+              
+              return (
+                <motion.div 
+                  key={layer.id}
+                  initial={{ opacity: 0, y: 40 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, margin: "-100px" }}
+                  transition={{ duration: 0.5, delay: layerIndex * 0.1 }}
+                  className={`transition-opacity duration-500 ${isFaded ? "opacity-20 pointer-events-none grayscale" : "opacity-100"}`}
+                >
+                  <div className="flex flex-col md:flex-row gap-6 items-start">
+                    
+                    {/* Layer Label */}
+                    <div className="w-full md:w-48 shrink-0 flex items-center md:items-start gap-4">
+                      <div 
+                        className="w-1.5 h-12 rounded-full hidden md:block" 
+                        style={{ backgroundColor: `var(--color-layer-${layer.id})` }}
+                      ></div>
+                      <div>
+                        <div 
+                          className="font-mono text-xs mb-1 uppercase tracking-wider"
+                          style={{ color: `var(--color-layer-${layer.id})` }}
+                        >
+                          Layer 0{layer.id}
+                        </div>
+                        <h3 className="font-semibold text-lg">{layer.name}</h3>
+                      </div>
+                    </div>
+                    
+                    {/* Tool Cards */}
+                    <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {layer.tools.map((tool) => {
+                        const Icon = tool.icon;
+                        return (
+                          <button
+                            key={tool.id}
+                            onClick={() => setSelectedTool(tool)}
+                            data-testid={`node-${tool.id}`}
+                            className="text-left group relative p-5 rounded-xl border border-border bg-card hover:bg-card/80 transition-all overflow-hidden"
+                          >
+                            {/* Hover effect glow */}
+                            <div 
+                              className="absolute inset-0 opacity-0 group-hover:opacity-10 transition-opacity duration-300 pointer-events-none"
+                              style={{ backgroundColor: `var(--color-layer-${layer.id})` }}
+                            ></div>
+                            
+                            <div className="flex items-start justify-between mb-4 relative z-10">
+                              <div 
+                                className="p-2.5 rounded-lg bg-background border border-border"
+                                style={{ color: `var(--color-layer-${layer.id})` }}
+                              >
+                                <Icon className="w-5 h-5" />
+                              </div>
+                              <Badge variant="outline" className="font-mono text-[10px] bg-background">
+                                {tool.categoryBadge}
+                              </Badge>
+                            </div>
+                            
+                            <h4 className="font-bold text-foreground mb-1 relative z-10">{tool.name}</h4>
+                            <p className="text-xs text-muted-foreground line-clamp-2 relative z-10">{tool.description}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <footer className="mt-32 pt-8 border-t border-border text-center text-sm text-muted-foreground font-mono">
+          <p>Stack 100% open-source · Self-hosted · Souverain</p>
+        </footer>
+      </div>
+
+      {/* Detail Panel */}
+      <AnimatePresence>
+        {selectedTool && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedTool(null)}
+              className="fixed inset-0 bg-background/80 backdrop-blur-sm z-40"
+            />
+            <motion.div
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", damping: 25, stiffness: 200 }}
+              className="fixed top-0 right-0 h-full w-full max-w-md bg-card border-l border-border shadow-2xl z-50 flex flex-col"
+            >
+              <div className="p-6 border-b border-border flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-md bg-muted">
+                    {selectedTool.icon && React.createElement(selectedTool.icon, { className: "w-6 h-6 text-primary" })}
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-bold">{selectedTool.name}</h2>
+                    <Badge variant="secondary" className="font-mono text-xs mt-1">
+                      {selectedTool.categoryBadge}
+                    </Badge>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedTool(null)}
+                  className="p-2 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                  data-testid="close-panel"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <ScrollArea className="flex-1 p-6">
+                <div className="space-y-8">
+                  <section>
+                    <h3 className="text-sm font-mono text-muted-foreground mb-3 uppercase tracking-wider flex items-center gap-2">
+                      <TerminalSquare className="w-4 h-4" /> Description
+                    </h3>
+                    <p className="text-foreground leading-relaxed">
+                      {selectedTool.description}
+                    </p>
+                  </section>
+
+                  {selectedTool.replaces && (
+                    <section>
+                      <h3 className="text-sm font-mono text-muted-foreground mb-3 uppercase tracking-wider flex items-center gap-2">
+                        <Repeat className="w-4 h-4" /> Remplace
+                      </h3>
+                      <div className="p-3 rounded-md bg-destructive/10 border border-destructive/20 text-destructive-foreground">
+                        <span className="line-through opacity-70 mr-2">Propriétaire:</span>
+                        <span className="font-semibold">{selectedTool.replaces}</span>
+                      </div>
+                    </section>
+                  )}
+
+                  <section>
+                    <h3 className="text-sm font-mono text-muted-foreground mb-3 uppercase tracking-wider flex items-center gap-2">
+                      <Network className="w-4 h-4" /> Rôle dans la Stack
+                    </h3>
+                    <div className="p-4 rounded-md bg-muted border border-border text-sm leading-relaxed">
+                      {selectedTool.role}
+                    </div>
+                  </section>
+
+                  <section className="pt-4">
+                    <button className="w-full py-3 px-4 rounded-md bg-primary text-primary-foreground font-medium flex items-center justify-center gap-2 hover:opacity-90 transition-opacity">
+                      <Code className="w-4 h-4" />
+                      <span>→ Open Source</span>
+                    </button>
+                  </section>
+                </div>
+              </ScrollArea>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+    </div>
+  );
+}

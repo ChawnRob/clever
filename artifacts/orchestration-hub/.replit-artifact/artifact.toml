@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Open-Source Orchestration Hub"
+version = "1.0.0"
+id = "artifacts/orchestration-hub"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21769
+
+[services.development]
+run = "pnpm --filter @workspace/orchestration-hub run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/orchestration-hub", "run", "build" ]
+publicDir = "artifacts/orchestration-hub/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21769"
+BASE_PATH = "/"
