@@ -415,15 +415,43 @@ export default function Home() {
         format: [pageWidth, pageHeight],
       });
 
+      // Generation date stamp (French format)
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, "0");
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const yyyy = now.getFullYear();
+      const generatedAt = `Généré le ${dd}/${mm}/${yyyy}`;
+
       // Dark background
       doc.setFillColor(9, 9, 11);
       doc.rect(0, 0, pageWidth, pageHeight, "F");
+
+      // Logo mark (orange rounded square, matching the brand favicon)
+      const logoSize = 26;
+      doc.setFillColor(255, 60, 0);
+      doc.roundedRect(margin, margin, logoSize, logoSize, 6, 6, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.setTextColor(255, 255, 255);
+      doc.text("C", margin + logoSize / 2, margin + logoSize / 2 + 6, {
+        align: "center",
+      });
+
+      const titleX = margin + logoSize + 14;
 
       // Title
       doc.setFont("helvetica", "bold");
       doc.setFontSize(26);
       doc.setTextColor(255, 255, 255);
-      doc.text("CLEVER", margin, margin + 22);
+      doc.text("CLEVER", titleX, margin + 22);
+
+      // Generation date (header, right-aligned)
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.setTextColor(161, 161, 170);
+      doc.text(generatedAt, pageWidth - margin, margin + 14, {
+        align: "right",
+      });
 
       // Subtitle
       doc.setFont("helvetica", "normal");
@@ -431,7 +459,7 @@ export default function Home() {
       doc.setTextColor(161, 161, 170);
       doc.text(
         "Votre stack souverain — du mot de passe au multi-agent",
-        margin,
+        titleX,
         margin + 44,
       );
 
@@ -439,7 +467,7 @@ export default function Home() {
       doc.setFont("helvetica", "bold");
       doc.setFontSize(11);
       doc.setTextColor(110, 231, 183);
-      doc.text(layerLabel.toUpperCase(), margin, margin + 62);
+      doc.text(layerLabel.toUpperCase(), titleX, margin + 62);
 
       // Diagram image
       doc.addImage(
