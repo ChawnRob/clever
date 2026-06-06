@@ -32,10 +32,12 @@ import {
   Download,
   Copy,
   Check,
+  FileDown,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toPng } from "html-to-image";
+import { jsPDF } from "jspdf";
 
 // Types
 type LayerId = 1 | 2 | 3 | 4 | 5 | 6;
@@ -299,6 +301,7 @@ const LAYERS: Layer[] = [
 export default function Home() {
   const diagramRef = useRef<HTMLDivElement>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [copied, setCopied] = useState(false);
 
   // Initialize activeLayer from URL query param
@@ -344,6 +347,105 @@ export default function Home() {
       console.error("Export failed:", err);
     } finally {
       setIsExporting(false);
+    }
+  }, [activeLayer]);
+
+  const handleExportPdf = useCallback(async () => {
+    if (!diagramRef.current) return;
+    setIsExportingPdf(true);
+    try {
+      const bg = "#09090b";
+      const dataUrl = await toPng(diagramRef.current, {
+        backgroundColor: bg,
+        pixelRatio: 2,
+        style: {
+          borderRadius: "0",
+        },
+      });
+
+      // Get the natural dimensions of the rendered image to preserve aspect ratio
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to load diagram image"));
+        img.src = dataUrl;
+      });
+
+      const activeLayerObj = activeLayer
+        ? LAYERS.find((l) => l.id === activeLayer)
+        : null;
+      const layerLabel = activeLayerObj
+        ? `Layer 0${activeLayerObj.id} — ${activeLayerObj.name}`
+        : "Toutes les couches";
+
+      // Page geometry (points)
+      const margin = 40;
+      const headerHeight = 70;
+      const pageWidth = 800;
+      const contentWidth = pageWidth - margin * 2;
+      const imgDisplayHeight = contentWidth * (img.height / img.width);
+      const footerHeight = 28;
+      const pageHeight =
+        margin + headerHeight + imgDisplayHeight + footerHeight + margin;
+
+      const doc = new jsPDF({
+        orientation: pageWidth >= pageHeight ? "landscape" : "portrait",
+        unit: "pt",
+        format: [pageWidth, pageHeight],
+      });
+
+      // Dark background
+      doc.setFillColor(9, 9, 11);
+      doc.rect(0, 0, pageWidth, pageHeight, "F");
+
+      // Title
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(26);
+      doc.setTextColor(255, 255, 255);
+      doc.text("CLEVER", margin, margin + 22);
+
+      // Subtitle
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(12);
+      doc.setTextColor(161, 161, 170);
+      doc.text(
+        "Votre stack souverain — du mot de passe au multi-agent",
+        margin,
+        margin + 44,
+      );
+
+      // Active layer badge (accent color)
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(110, 231, 183);
+      doc.text(layerLabel.toUpperCase(), margin, margin + 62);
+
+      // Diagram image
+      doc.addImage(
+        dataUrl,
+        "PNG",
+        margin,
+        margin + headerHeight,
+        contentWidth,
+        imgDisplayHeight,
+      );
+
+      // Footer
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(113, 113, 122);
+      doc.text(
+        "Stack 100% open-source · Self-hosted · Souverain",
+        margin,
+        pageHeight - margin + 4,
+      );
+
+      const layerSuffix = activeLayer ? `-layer-0${activeLayer}` : "-all-layers";
+      doc.save(`orchestration-hub${layerSuffix}.pdf`);
+    } catch (err) {
+      console.error("PDF export failed:", err);
+    } finally {
+      setIsExportingPdf(false);
     }
   }, [activeLayer]);
 
@@ -462,6 +564,16 @@ export default function Home() {
           >
             <Download className="w-4 h-4" />
             {isExporting ? "Export en cours…" : "Exporter PNG"}
+          </button>
+
+          <button
+            onClick={handleExportPdf}
+            disabled={isExportingPdf}
+            data-testid="export-pdf-btn"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-mono border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <FileDown className="w-4 h-4" />
+            {isExportingPdf ? "Export en cours…" : "Exporter PDF"}
           </button>
         </div>
 
