@@ -300,6 +300,17 @@ const LAYERS: Layer[] = [
   },
 ];
 
+// Find a tool (and the layer it belongs to) by its id
+const findToolById = (
+  id: string,
+): { tool: Tool; layerId: LayerId } | null => {
+  for (const layer of LAYERS) {
+    const tool = layer.tools.find((t) => t.id === id);
+    if (tool) return { tool, layerId: layer.id };
+  }
+  return null;
+};
+
 export default function Home() {
   const diagramRef = useRef<HTMLDivElement>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -326,8 +337,26 @@ export default function Home() {
     return null;
   };
 
+  // Restore the previously open tool, unless it belongs to a layer that would be
+  // faded/hidden by the active layer filter (avoids a confusing detached panel).
+  const getInitialTool = (initialLayer: LayerId | null): Tool | null => {
+    try {
+      const storedId = localStorage.getItem("selectedTool");
+      if (!storedId) return null;
+      const found = findToolById(storedId);
+      if (!found) return null;
+      if (initialLayer !== null && found.layerId !== initialLayer) return null;
+      return found.tool;
+    } catch {
+      // localStorage unavailable — ignore
+      return null;
+    }
+  };
+
   const [activeLayer, setActiveLayer] = useState<LayerId | null>(getInitialLayer);
-  const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
+  const [selectedTool, setSelectedTool] = useState<Tool | null>(() =>
+    getInitialTool(getInitialLayer()),
+  );
 
   // PDF export dialog: which layers the user wants in the exported PDF
   const [showPdfDialog, setShowPdfDialog] = useState(false);
@@ -383,6 +412,19 @@ export default function Home() {
       // localStorage unavailable — ignore
     }
   }, [activeLayer]);
+
+  // Persist the currently open tool so it can be restored on the next visit
+  useEffect(() => {
+    try {
+      if (selectedTool) {
+        localStorage.setItem("selectedTool", selectedTool.id);
+      } else {
+        localStorage.removeItem("selectedTool");
+      }
+    } catch {
+      // localStorage unavailable — ignore
+    }
+  }, [selectedTool]);
 
   const handleExportPng = useCallback(async () => {
     if (!diagramRef.current) return;
