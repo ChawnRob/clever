@@ -323,8 +323,7 @@ export default function Home() {
             </div>
             
             <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-4 text-foreground font-mono uppercase">
-              Open-Source<br />
-              <span className="text-primary">Orchestration</span> Hub
+              <span className="text-primary">Clever</span>
             </h1>
             
             <h2 className="text-xl md:text-2xl text-muted-foreground mb-6 font-medium">
