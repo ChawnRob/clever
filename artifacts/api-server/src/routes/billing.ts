@@ -15,9 +15,15 @@ interface PriceRow extends Record<string, unknown> {
   product_name: string | null;
 }
 
+const CLEVER_PRODUCT_NAME = "Clever Pro";
+const CLEVER_EXPECTED_AMOUNT = 1900;
+const CLEVER_EXPECTED_CURRENCY = "eur";
+
 /**
- * Returns the active recurring (monthly) plan synced from Stripe, or null if
- * billing isn't configured yet.
+ * Returns the canonical Clever Pro monthly plan synced from Stripe, or null if
+ * billing isn't configured yet. Deterministically scoped to the Clever Pro
+ * product (and expected currency) so a stray cheaper price in the Stripe account
+ * can never be selected for checkout. Ties broken by most recently created price.
  */
 async function loadMonthlyPlan(): Promise<PriceRow | null> {
   try {
@@ -33,7 +39,9 @@ async function loadMonthlyPlan(): Promise<PriceRow | null> {
       WHERE pr.active = true
         AND p.active = true
         AND (pr.recurring->>'interval') = 'month'
-      ORDER BY pr.unit_amount ASC
+        AND p.name = ${CLEVER_PRODUCT_NAME}
+        AND pr.currency = ${CLEVER_EXPECTED_CURRENCY}
+      ORDER BY pr.created DESC
       LIMIT 1
     `);
     return result.rows?.[0] ?? null;
@@ -73,6 +81,18 @@ router.post(
     const userId = req.userId!;
     const plan = await loadMonthlyPlan();
     if (!plan) {
+      res.status(503).json({ error: "Billing not configured" });
+      return;
+    }
+
+    if (
+      plan.unit_amount !== CLEVER_EXPECTED_AMOUNT ||
+      plan.currency !== CLEVER_EXPECTED_CURRENCY
+    ) {
+      logger.error(
+        { priceId: plan.price_id, amount: plan.unit_amount, currency: plan.currency },
+        "checkout aborted: resolved plan does not match expected Clever Pro price",
+      );
       res.status(503).json({ error: "Billing not configured" });
       return;
     }
