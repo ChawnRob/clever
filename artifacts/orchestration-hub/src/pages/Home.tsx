@@ -54,6 +54,7 @@ interface Tool {
   replaces?: string;
   role: string;
   icon: React.ElementType;
+  url?: string;
 }
 
 interface Layer {
@@ -77,6 +78,7 @@ const LAYERS: Layer[] = [
         replaces: "LastPass / 1Password",
         role: "Sécurise l'ensemble de l'accès aux autres outils.",
         icon: SiBitwarden,
+        url: "https://bitwarden.com",
       },
       {
         id: "cal",
@@ -86,6 +88,7 @@ const LAYERS: Layer[] = [
         replaces: "Calendly",
         role: "Gestion du temps et intégration avec les workflows d'automatisation.",
         icon: SiCalendly,
+        url: "https://cal.com",
       },
       {
         id: "penpot",
@@ -95,6 +98,7 @@ const LAYERS: Layer[] = [
         replaces: "Figma",
         role: "Conception visuelle des interfaces avant implémentation.",
         icon: SiFigma,
+        url: "https://penpot.app",
       },
       {
         id: "appflowy",
@@ -104,6 +108,7 @@ const LAYERS: Layer[] = [
         replaces: "Notion",
         role: "Centre de connaissance et hub documentaire de l'organisation.",
         icon: SiNotion,
+        url: "https://appflowy.io",
       },
       {
         id: "plausible",
@@ -113,6 +118,7 @@ const LAYERS: Layer[] = [
         replaces: "Google Analytics",
         role: "Suivi du trafic web sans compromettre les données utilisateurs.",
         icon: Activity,
+        url: "https://plausible.io",
       },
     ],
   },
@@ -129,6 +135,7 @@ const LAYERS: Layer[] = [
         replaces: "Zapier / Make",
         role: "Le système nerveux central qui relie toutes les applications.",
         icon: SiN8N,
+        url: "https://n8n.io",
       },
       {
         id: "rest",
@@ -146,6 +153,7 @@ const LAYERS: Layer[] = [
         replaces: "Proprietary downloaders",
         role: "Alimente le pipeline de données avec des médias externes.",
         icon: Server,
+        url: "https://github.com/yt-dlp/yt-dlp",
       },
     ],
   },
@@ -162,6 +170,7 @@ const LAYERS: Layer[] = [
         replaces: "Otter.ai",
         role: "Transcrit l'audio pour alimenter les bases vectorielles et le pipeline ML.",
         icon: Mic,
+        url: "https://github.com/openai/whisper",
       },
       {
         id: "fooocus",
@@ -171,6 +180,7 @@ const LAYERS: Layer[] = [
         replaces: "Midjourney",
         role: "Création d'assets visuels à la volée ou intégrés dans des workflows.",
         icon: ImageIcon,
+        url: "https://github.com/lllyasviel/Fooocus",
       },
       {
         id: "ollama",
@@ -180,6 +190,7 @@ const LAYERS: Layer[] = [
         replaces: "ChatGPT API / Claude",
         role: "Le cerveau local pour le raisonnement, la génération et l'orchestration.",
         icon: BrainCircuit,
+        url: "https://ollama.com",
       },
     ],
   },
@@ -195,6 +206,7 @@ const LAYERS: Layer[] = [
         description: "Trio de langages pour le traitement de données et l'automatisation système.",
         role: "Les fondations de la logique sur mesure et des scripts glue.",
         icon: TerminalSquare,
+        url: "https://www.python.org",
       },
       {
         id: "vscode",
@@ -203,6 +215,7 @@ const LAYERS: Layer[] = [
         description: "Environnement de développement extensible et terminal natif.",
         role: "L'interface directe du développeur avec le code et les serveurs.",
         icon: Code,
+        url: "https://code.visualstudio.com",
       },
     ],
   },
@@ -234,6 +247,7 @@ const LAYERS: Layer[] = [
         description: "Système de contrôle de version pour les datasets et modèles ML.",
         role: "Garantit la reproductibilité des expérimentations ML.",
         icon: History,
+        url: "https://dvc.org",
       },
       {
         id: "prompt-versioning",
@@ -297,6 +311,7 @@ const LAYERS: Layer[] = [
         description: "Model Context Protocol pour standardiser l'accès aux outils.",
         role: "Unifie l'interface entre les LLMs et les outils externes.",
         icon: Settings,
+        url: "https://modelcontextprotocol.io",
       },
     ],
   },
@@ -1561,12 +1576,19 @@ export default function Home() {
                     </div>
                   </section>
 
-                  <section className="pt-4">
-                    <button className="w-full py-3 px-4 rounded-md bg-primary text-primary-foreground font-medium flex items-center justify-center gap-2 hover:opacity-90 transition-opacity">
-                      <Code className="w-4 h-4" />
-                      <span>→ Open Source</span>
-                    </button>
-                  </section>
+                  {selectedTool.url && (
+                    <section className="pt-4">
+                      <a
+                        href={selectedTool.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-3 px-4 rounded-md bg-primary text-primary-foreground font-medium flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
+                      >
+                        <Code className="w-4 h-4" />
+                        <span>→ Visiter le site officiel</span>
+                      </a>
+                    </section>
+                  )}
                 </div>
               </ScrollArea>
             </motion.div>
