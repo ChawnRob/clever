@@ -383,6 +383,9 @@ export default function Home() {
   // PDF layout: "single" = all selected layers on one tall page (default),
   // "multi" = one selected layer per page (slide-deck mode)
   const [pdfPageMode, setPdfPageMode] = useState<"single" | "multi">("single");
+  // PNG export resolution multiplier (1x / 2x / 3x). 2x is a sensible default —
+  // crisp on screen without producing an unnecessarily large file.
+  const [pngScale, setPngScale] = useState<1 | 2 | 3>(2);
   // When non-null, the diagram renders ONLY these layers (used for capture)
   const [exportRenderLayers, setExportRenderLayers] = useState<LayerId[] | null>(
     null,
@@ -460,7 +463,7 @@ export default function Home() {
     }
   }, [selectedTool]);
 
-  const handleExportPng = useCallback(async (layerIds: LayerId[], caption = "") => {
+  const handleExportPng = useCallback(async (layerIds: LayerId[], caption = "", scale: 1 | 2 | 3 = 2) => {
     if (!diagramRef.current || layerIds.length === 0) return;
     const sorted = [...layerIds].sort((a, b) => a - b);
     // Collapse whitespace and clamp length so the caption never overflows the band
@@ -481,7 +484,7 @@ export default function Home() {
     try {
       const dataUrl = await toPng(diagramRef.current, {
         backgroundColor: "#09090b",
-        pixelRatio: 2,
+        pixelRatio: scale,
         style: {
           borderRadius: "0",
         },
@@ -500,7 +503,8 @@ export default function Home() {
           img.src = dataUrl;
         });
 
-        const scale = 2; // matches the pixelRatio used for the capture above
+        // Caption band must scale with the same multiplier used for the capture
+        // above so the header stays proportional to the diagram.
         const bandHeight = 56 * scale;
         const padX = 24 * scale;
         const canvas = document.createElement("canvas");
@@ -1063,6 +1067,45 @@ export default function Home() {
                   {pdfCaption.length} / {PDF_CAPTION_MAX}
                 </span>
 
+                {/* Image quality / resolution multiplier (PNG only) */}
+                {exportFormat === "png" && (
+                  <>
+                    <label className="block text-xs font-mono text-muted-foreground mt-3 mb-1.5">
+                      Qualité de l'image
+                    </label>
+                    <div
+                      role="radiogroup"
+                      aria-label="Qualité de l'image PNG"
+                      className="grid grid-cols-3 gap-2"
+                    >
+                      {([
+                        { value: 1, label: "1x", hint: "Léger" },
+                        { value: 2, label: "2x", hint: "Recommandé" },
+                        { value: 3, label: "3x", hint: "Impression" },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={pngScale === opt.value}
+                          onClick={() => setPngScale(opt.value)}
+                          data-testid={`png-scale-${opt.value}`}
+                          className={`flex flex-col items-start gap-0.5 p-3 rounded-lg border text-left transition-all ${
+                            pngScale === opt.value
+                              ? "border-primary/40 bg-primary/5"
+                              : "border-border bg-background hover:border-muted-foreground/40"
+                          }`}
+                        >
+                          <span className="text-sm font-medium">{opt.label}</span>
+                          <span className="text-[10px] text-muted-foreground leading-tight">
+                            {opt.hint}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+
                 {/* Page layout: single tall page vs. one layer per page (PDF only) */}
                 {exportFormat === "pdf" && (
                   <>
@@ -1197,9 +1240,10 @@ export default function Home() {
                       const format = exportFormat;
                       const caption = pdfCaption;
                       const mode = pdfPageMode;
+                      const scale = pngScale;
                       setExportFormat(null);
                       if (format === "png") {
-                        handleExportPng(layers, caption);
+                        handleExportPng(layers, caption, scale);
                       } else {
                         handleExportPdf(layers, caption, mode);
                       }
