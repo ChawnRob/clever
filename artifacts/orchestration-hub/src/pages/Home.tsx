@@ -460,9 +460,15 @@ export default function Home() {
     }
   }, [selectedTool]);
 
-  const handleExportPng = useCallback(async (layerIds: LayerId[]) => {
+  const handleExportPng = useCallback(async (layerIds: LayerId[], caption = "") => {
     if (!diagramRef.current || layerIds.length === 0) return;
     const sorted = [...layerIds].sort((a, b) => a - b);
+    // Collapse whitespace and clamp length so the caption never overflows the band
+    // (same sanitization the PDF export uses).
+    const cleanCaption = caption
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, PDF_CAPTION_MAX);
     setIsExporting(true);
 
     // Re-render the diagram showing ONLY the selected layers, then wait for the
@@ -480,6 +486,39 @@ export default function Home() {
           borderRadius: "0",
         },
       });
+
+      // When a caption is supplied, composite the captured diagram below a header
+      // band that shows the same caption, mirroring the PDF export. With no
+      // caption we keep the raw capture so the layout stays clean.
+      let finalUrl = dataUrl;
+      if (cleanCaption) {
+        const img = new Image();
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () =>
+            reject(new Error("Failed to load diagram image"));
+          img.src = dataUrl;
+        });
+
+        const scale = 2; // matches the pixelRatio used for the capture above
+        const bandHeight = 56 * scale;
+        const padX = 24 * scale;
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height + bandHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#09090b";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#d4d4d8";
+          ctx.font = `italic ${15 * scale}px Helvetica, Arial, sans-serif`;
+          ctx.textBaseline = "middle";
+          ctx.fillText(cleanCaption, padX, bandHeight / 2);
+          ctx.drawImage(img, 0, bandHeight);
+          finalUrl = canvas.toDataURL("image/png");
+        }
+      }
+
       const link = document.createElement("a");
       const layerSuffix =
         sorted.length === LAYERS.length
@@ -488,7 +527,7 @@ export default function Home() {
             ? `-layer-0${sorted[0]}`
             : `-layers-${sorted.map((id) => `0${id}`).join("-")}`;
       link.download = `orchestration-hub${layerSuffix}.png`;
-      link.href = dataUrl;
+      link.href = finalUrl;
       link.click();
     } catch (err) {
       console.error("Export failed:", err);
@@ -1000,40 +1039,41 @@ export default function Home() {
                 </button>
               </div>
 
-              {/* Optional caption / note (PDF only) */}
-              {exportFormat === "pdf" && (
-                <div className="px-6 pt-4">
-                  <label
-                    htmlFor="pdf-caption"
-                    className="block text-xs font-mono text-muted-foreground mb-1.5"
-                  >
-                    Légende (optionnel)
-                  </label>
-                  <input
-                    id="pdf-caption"
-                    type="text"
-                    value={pdfCaption}
-                    onChange={(e) =>
-                      setPdfCaption(e.target.value.slice(0, PDF_CAPTION_MAX))
-                    }
-                    maxLength={PDF_CAPTION_MAX}
-                    placeholder="Nom du projet, du client, ou contexte…"
-                    data-testid="pdf-caption-input"
-                    className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/60 transition-colors"
-                  />
-                  <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
-                    {pdfCaption.length} / {PDF_CAPTION_MAX}
-                  </span>
+              {/* Optional caption / note (shared by PNG and PDF exports) */}
+              <div className="px-6 pt-4">
+                <label
+                  htmlFor="pdf-caption"
+                  className="block text-xs font-mono text-muted-foreground mb-1.5"
+                >
+                  Légende (optionnel)
+                </label>
+                <input
+                  id="pdf-caption"
+                  type="text"
+                  value={pdfCaption}
+                  onChange={(e) =>
+                    setPdfCaption(e.target.value.slice(0, PDF_CAPTION_MAX))
+                  }
+                  maxLength={PDF_CAPTION_MAX}
+                  placeholder="Nom du projet, du client, ou contexte…"
+                  data-testid="pdf-caption-input"
+                  className="w-full px-3 py-2 rounded-md text-sm bg-background border border-border text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:border-primary/60 transition-colors"
+                />
+                <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
+                  {pdfCaption.length} / {PDF_CAPTION_MAX}
+                </span>
 
-                  {/* Page layout: single tall page vs. one layer per page */}
-                  <label className="block text-xs font-mono text-muted-foreground mt-3 mb-1.5">
-                    Mise en page
-                  </label>
-                  <div
-                    role="radiogroup"
-                    aria-label="Mise en page du PDF"
-                    className="grid grid-cols-2 gap-2"
-                  >
+                {/* Page layout: single tall page vs. one layer per page (PDF only) */}
+                {exportFormat === "pdf" && (
+                  <>
+                    <label className="block text-xs font-mono text-muted-foreground mt-3 mb-1.5">
+                      Mise en page
+                    </label>
+                    <div
+                      role="radiogroup"
+                      aria-label="Mise en page du PDF"
+                      className="grid grid-cols-2 gap-2"
+                    >
                     <button
                       type="button"
                       role="radio"
@@ -1070,9 +1110,10 @@ export default function Home() {
                         Idéal pour un diaporama
                       </span>
                     </button>
-                  </div>
-                </div>
-              )}
+                    </div>
+                  </>
+                )}
+              </div>
 
               {/* Select all toggle */}
               <div className="px-6 pt-2">
@@ -1158,7 +1199,7 @@ export default function Home() {
                       const mode = pdfPageMode;
                       setExportFormat(null);
                       if (format === "png") {
-                        handleExportPng(layers);
+                        handleExportPng(layers, caption);
                       } else {
                         handleExportPdf(layers, caption, mode);
                       }
