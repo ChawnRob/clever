@@ -365,6 +365,9 @@ export default function Home() {
   // Optional caption/note printed under the PDF header (e.g. client or project name)
   const PDF_CAPTION_MAX = 80;
   const [pdfCaption, setPdfCaption] = useState("");
+  // PDF layout: "single" = all selected layers on one tall page (default),
+  // "multi" = one selected layer per page (slide-deck mode)
+  const [pdfPageMode, setPdfPageMode] = useState<"single" | "multi">("single");
   // When non-null, the diagram renders ONLY these layers (used for capture)
   const [exportRenderLayers, setExportRenderLayers] = useState<LayerId[] | null>(
     null,
@@ -471,45 +474,26 @@ export default function Home() {
     }
   }, []);
 
-  const handleExportPdf = useCallback(async (layerIds: LayerId[], caption = "") => {
-    if (!diagramRef.current || layerIds.length === 0) return;
-    const sorted = [...layerIds].sort((a, b) => a - b);
-    // Collapse whitespace and clamp length so the caption never overflows the header
-    const cleanCaption = caption.replace(/\s+/g, " ").trim().slice(0, PDF_CAPTION_MAX);
-    setIsExportingPdf(true);
+  const handleExportPdf = useCallback(
+    async (
+      layerIds: LayerId[],
+      caption = "",
+      pageMode: "single" | "multi" = "single",
+    ) => {
+      if (!diagramRef.current || layerIds.length === 0) return;
+      const sorted = [...layerIds].sort((a, b) => a - b);
+      // Collapse whitespace and clamp length so the caption never overflows the header
+      const cleanCaption = caption
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, PDF_CAPTION_MAX);
+      setIsExportingPdf(true);
 
-    // Re-render the diagram showing ONLY the selected layers, then wait for the
-    // DOM to flush + paint so html-to-image captures the correct subset.
-    flushSync(() => setExportRenderLayers(sorted));
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-
-    try {
-      const bg = "#09090b";
-      const dataUrl = await toPng(diagramRef.current, {
-        backgroundColor: bg,
-        pixelRatio: 2,
-        style: {
-          borderRadius: "0",
-        },
-      });
-
-      // Get the natural dimensions of the rendered image to preserve aspect ratio
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error("Failed to load diagram image"));
-        img.src = dataUrl;
-      });
-
-      const allSelected = sorted.length === LAYERS.length;
-      const selectedObjs = LAYERS.filter((l) => sorted.includes(l.id));
-      const layerLabel = allSelected
-        ? "Toutes les couches"
-        : sorted.length === 1
-          ? `Layer 0${selectedObjs[0].id} — ${selectedObjs[0].name}`
-          : selectedObjs.map((l) => `Layer 0${l.id}`).join("  ·  ");
+      // Each "page group" is the set of layers captured together on one page.
+      // single -> one page containing every selected layer (existing behavior)
+      // multi  -> one page per selected layer (slide-deck mode)
+      const pageGroups: LayerId[][] =
+        pageMode === "multi" ? sorted.map((id) => [id]) : [sorted];
 
       // Page geometry (points) — header grows to fit an optional caption line
       const margin = 40;
@@ -517,16 +501,7 @@ export default function Home() {
       const headerHeight = 70 + (cleanCaption ? captionLineHeight : 0);
       const pageWidth = 800;
       const contentWidth = pageWidth - margin * 2;
-      const imgDisplayHeight = contentWidth * (img.height / img.width);
       const footerHeight = 28;
-      const pageHeight =
-        margin + headerHeight + imgDisplayHeight + footerHeight + margin;
-
-      const doc = new jsPDF({
-        orientation: pageWidth >= pageHeight ? "landscape" : "portrait",
-        unit: "pt",
-        format: [pageWidth, pageHeight],
-      });
 
       // Generation date stamp (French format)
       const now = new Date();
@@ -535,94 +510,174 @@ export default function Home() {
       const yyyy = now.getFullYear();
       const generatedAt = `Généré le ${dd}/${mm}/${yyyy}`;
 
-      // Dark background
-      doc.setFillColor(9, 9, 11);
-      doc.rect(0, 0, pageWidth, pageHeight, "F");
+      // Build the accent label for a given group of layers
+      const labelForGroup = (group: LayerId[]) => {
+        const objs = LAYERS.filter((l) => group.includes(l.id));
+        if (group.length === LAYERS.length) return "Toutes les couches";
+        if (group.length === 1)
+          return `Layer 0${objs[0].id} — ${objs[0].name}`;
+        return objs.map((l) => `Layer 0${l.id}`).join("  ·  ");
+      };
 
-      // Logo mark (orange rounded square, matching the brand favicon)
-      const logoSize = 26;
-      doc.setFillColor(255, 60, 0);
-      doc.roundedRect(margin, margin, logoSize, logoSize, 6, 6, "F");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(16);
-      doc.setTextColor(255, 255, 255);
-      doc.text("C", margin + logoSize / 2, margin + logoSize / 2 + 6, {
-        align: "center",
-      });
+      // Draws the static branding + the diagram image onto the current page
+      const drawPage = (
+        doc: jsPDF,
+        dataUrl: string,
+        imgDisplayHeight: number,
+        pageHeight: number,
+        layerLabel: string,
+      ) => {
+        // Dark background
+        doc.setFillColor(9, 9, 11);
+        doc.rect(0, 0, pageWidth, pageHeight, "F");
 
-      const titleX = margin + logoSize + 14;
+        // Logo mark (orange rounded square, matching the brand favicon)
+        const logoSize = 26;
+        doc.setFillColor(255, 60, 0);
+        doc.roundedRect(margin, margin, logoSize, logoSize, 6, 6, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(16);
+        doc.setTextColor(255, 255, 255);
+        doc.text("C", margin + logoSize / 2, margin + logoSize / 2 + 6, {
+          align: "center",
+        });
 
-      // Title
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(26);
-      doc.setTextColor(255, 255, 255);
-      doc.text("CLEVER", titleX, margin + 22);
+        const titleX = margin + logoSize + 14;
 
-      // Generation date (header, right-aligned)
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(10);
-      doc.setTextColor(161, 161, 170);
-      doc.text(generatedAt, pageWidth - margin, margin + 14, {
-        align: "right",
-      });
+        // Title
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(26);
+        doc.setTextColor(255, 255, 255);
+        doc.text("CLEVER", titleX, margin + 22);
 
-      // Subtitle
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(12);
-      doc.setTextColor(161, 161, 170);
-      doc.text(
-        "Votre stack souverain — du mot de passe au multi-agent",
-        titleX,
-        margin + 44,
-      );
+        // Generation date (header, right-aligned)
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(10);
+        doc.setTextColor(161, 161, 170);
+        doc.text(generatedAt, pageWidth - margin, margin + 14, {
+          align: "right",
+        });
 
-      // Active layer badge (accent color)
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.setTextColor(110, 231, 183);
-      doc.text(layerLabel.toUpperCase(), titleX, margin + 62);
+        // Subtitle
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(12);
+        doc.setTextColor(161, 161, 170);
+        doc.text(
+          "Votre stack souverain — du mot de passe au multi-agent",
+          titleX,
+          margin + 44,
+        );
 
-      // Optional caption / note (e.g. project or client name)
-      if (cleanCaption) {
-        doc.setFont("helvetica", "italic");
+        // Active layer badge (accent color)
+        doc.setFont("helvetica", "bold");
         doc.setFontSize(11);
-        doc.setTextColor(212, 212, 216);
-        doc.text(cleanCaption, titleX, margin + 62 + captionLineHeight);
+        doc.setTextColor(110, 231, 183);
+        doc.text(layerLabel.toUpperCase(), titleX, margin + 62);
+
+        // Optional caption / note (e.g. project or client name)
+        if (cleanCaption) {
+          doc.setFont("helvetica", "italic");
+          doc.setFontSize(11);
+          doc.setTextColor(212, 212, 216);
+          doc.text(cleanCaption, titleX, margin + 62 + captionLineHeight);
+        }
+
+        // Diagram image
+        doc.addImage(
+          dataUrl,
+          "PNG",
+          margin,
+          margin + headerHeight,
+          contentWidth,
+          imgDisplayHeight,
+        );
+
+        // Footer
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        doc.setTextColor(113, 113, 122);
+        doc.text(
+          "Stack 100% open-source · Self-hosted · Souverain",
+          margin,
+          pageHeight - margin + 4,
+        );
+      };
+
+      try {
+        let doc: jsPDF | null = null;
+
+        for (const group of pageGroups) {
+          // Re-render the diagram showing ONLY this group's layers, then wait for
+          // the DOM to flush + paint so html-to-image captures the correct subset.
+          flushSync(() => setExportRenderLayers(group));
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve()),
+            ),
+          );
+
+          const dataUrl = await toPng(diagramRef.current!, {
+            backgroundColor: "#09090b",
+            pixelRatio: 2,
+            style: {
+              borderRadius: "0",
+            },
+          });
+
+          // Natural dimensions of the rendered image, to preserve aspect ratio
+          const img = new Image();
+          await new Promise<void>((resolve, reject) => {
+            img.onload = () => resolve();
+            img.onerror = () =>
+              reject(new Error("Failed to load diagram image"));
+            img.src = dataUrl;
+          });
+
+          const imgDisplayHeight = contentWidth * (img.height / img.width);
+          const pageHeight =
+            margin + headerHeight + imgDisplayHeight + footerHeight + margin;
+          const orientation =
+            pageWidth >= pageHeight ? "landscape" : "portrait";
+
+          if (!doc) {
+            doc = new jsPDF({
+              orientation,
+              unit: "pt",
+              format: [pageWidth, pageHeight],
+            });
+          } else {
+            // Each layer can have a different height, so give every page its own size
+            doc.addPage([pageWidth, pageHeight], orientation);
+          }
+
+          drawPage(
+            doc,
+            dataUrl,
+            imgDisplayHeight,
+            pageHeight,
+            labelForGroup(group),
+          );
+        }
+
+        if (!doc) return;
+
+        const allSelected = sorted.length === LAYERS.length;
+        const layerSuffix = allSelected
+          ? "-all-layers"
+          : sorted.length === 1
+            ? `-layer-0${sorted[0]}`
+            : `-layers-${sorted.map((id) => `0${id}`).join("-")}`;
+        const modeSuffix = pageMode === "multi" ? "-slides" : "";
+        doc.save(`orchestration-hub${layerSuffix}${modeSuffix}.pdf`);
+      } catch (err) {
+        console.error("PDF export failed:", err);
+      } finally {
+        setExportRenderLayers(null);
+        setIsExportingPdf(false);
       }
-
-      // Diagram image
-      doc.addImage(
-        dataUrl,
-        "PNG",
-        margin,
-        margin + headerHeight,
-        contentWidth,
-        imgDisplayHeight,
-      );
-
-      // Footer
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
-      doc.setTextColor(113, 113, 122);
-      doc.text(
-        "Stack 100% open-source · Self-hosted · Souverain",
-        margin,
-        pageHeight - margin + 4,
-      );
-
-      const layerSuffix = allSelected
-        ? "-all-layers"
-        : sorted.length === 1
-          ? `-layer-0${sorted[0]}`
-          : `-layers-${sorted.map((id) => `0${id}`).join("-")}`;
-      doc.save(`orchestration-hub${layerSuffix}.pdf`);
-    } catch (err) {
-      console.error("PDF export failed:", err);
-    } finally {
-      setExportRenderLayers(null);
-      setIsExportingPdf(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   const handleCopyLink = useCallback(() => {
     const url = new URL(window.location.href);
@@ -945,6 +1000,53 @@ export default function Home() {
                   <span className="block text-right text-[10px] font-mono text-muted-foreground/70 mt-1">
                     {pdfCaption.length} / {PDF_CAPTION_MAX}
                   </span>
+
+                  {/* Page layout: single tall page vs. one layer per page */}
+                  <label className="block text-xs font-mono text-muted-foreground mt-3 mb-1.5">
+                    Mise en page
+                  </label>
+                  <div
+                    role="radiogroup"
+                    aria-label="Mise en page du PDF"
+                    className="grid grid-cols-2 gap-2"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={pdfPageMode === "single"}
+                      onClick={() => setPdfPageMode("single")}
+                      data-testid="pdf-mode-single"
+                      className={`flex flex-col items-start gap-0.5 p-3 rounded-lg border text-left transition-all ${
+                        pdfPageMode === "single"
+                          ? "border-primary/40 bg-primary/5"
+                          : "border-border bg-background hover:border-muted-foreground/40"
+                      }`}
+                    >
+                      <span className="text-sm font-medium">Page unique</span>
+                      <span className="text-[10px] text-muted-foreground leading-tight">
+                        Toutes les couches sur une page
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={pdfPageMode === "multi"}
+                      onClick={() => setPdfPageMode("multi")}
+                      data-testid="pdf-mode-multi"
+                      className={`flex flex-col items-start gap-0.5 p-3 rounded-lg border text-left transition-all ${
+                        pdfPageMode === "multi"
+                          ? "border-primary/40 bg-primary/5"
+                          : "border-border bg-background hover:border-muted-foreground/40"
+                      }`}
+                    >
+                      <span className="text-sm font-medium">
+                        Une couche par page
+                      </span>
+                      <span className="text-[10px] text-muted-foreground leading-tight">
+                        Idéal pour un diaporama
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1029,11 +1131,12 @@ export default function Home() {
                       const layers = [...exportSelection];
                       const format = exportFormat;
                       const caption = pdfCaption;
+                      const mode = pdfPageMode;
                       setExportFormat(null);
                       if (format === "png") {
                         handleExportPng(layers);
                       } else {
-                        handleExportPdf(layers, caption);
+                        handleExportPdf(layers, caption, mode);
                       }
                     }}
                     disabled={exportSelection.size === 0}
