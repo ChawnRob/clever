@@ -1,1 +1,3 @@
 - [Orchestration Hub exports](orchestration-hub-exports.md) — html-to-image "Error inlining remote css" is a non-fatal warning; export still resolves. Don't chase it as a bug.
+- [Clerk react v6 gating](clerk-react-v6-gating.md) — @clerk/react v6 has NO SignedIn/SignedOut/Protect; gate with useAuth(); publishableKeyFromHost from @clerk/react/internal.
+- [SSRF proxy guard](ssrf-proxy-guard.md) — any server fetch of a user-supplied baseUrl must block private IPs + disable redirects; gate outbound proxy routes with requireSubscription.

@@ -10,6 +10,12 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: account
+    description: Current user account
+  - name: connections
+    description: Self-hosted instance connections
+  - name: billing
+    description: Subscription and billing
 paths:
   /healthz:
     get:
@@ -24,7 +30,256 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /me:
+    get:
+      operationId: getMe
+      tags: [account]
+      summary: Get current account
+      description: Returns the authenticated user and subscription status
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /connections:
+    get:
+      operationId: listConnections
+      tags: [connections]
+      summary: List connections
+      responses:
+        "200":
+          description: Connections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Connection"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createConnection
+      tags: [connections]
+      summary: Create connection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "402":
+          description: Subscription required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /connections/{id}:
+    get:
+      operationId: getConnection
+      tags: [connections]
+      summary: Get connection
+      parameters:
+        - $ref: "#/components/parameters/ConnectionId"
+      responses:
+        "200":
+          description: Connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateConnection
+      tags: [connections]
+      summary: Update connection
+      parameters:
+        - $ref: "#/components/parameters/ConnectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteConnection
+      tags: [connections]
+      summary: Delete connection
+      parameters:
+        - $ref: "#/components/parameters/ConnectionId"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /connections/{id}/health:
+    get:
+      operationId: checkConnectionHealth
+      tags: [connections]
+      summary: Check connection health
+      description: Performs a server-side reachability check against the instance
+      parameters:
+        - $ref: "#/components/parameters/ConnectionId"
+      responses:
+        "200":
+          description: Health result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionHealth"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /connections/{id}/action:
+    post:
+      operationId: runConnectionAction
+      tags: [connections]
+      summary: Run a starter action against the instance
+      description: Executes a predefined action server-side via the secure proxy
+      parameters:
+        - $ref: "#/components/parameters/ConnectionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionInput"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /billing/plan:
+    get:
+      operationId: getPlan
+      tags: [billing]
+      summary: Get the subscription plan
+      responses:
+        "200":
+          description: Plan (null if not configured)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+  /billing/checkout:
+    post:
+      operationId: createCheckout
+      tags: [billing]
+      summary: Create a Stripe Checkout session
+      responses:
+        "200":
+          description: Checkout session URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Billing not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /billing/portal:
+    post:
+      operationId: createBillingPortal
+      tags: [billing]
+      summary: Create a Stripe billing portal session
+      responses:
+        "200":
+          description: Portal session URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
+  parameters:
+    ConnectionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
   schemas:
     HealthStatus:
       type: object
@@ -33,4 +288,130 @@ components:
           type: string
       required:
         - status
-
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+    Account:
+      type: object
+      required:
+        - id
+        - subscriptionActive
+      properties:
+        id:
+          type: string
+        email:
+          type: ["string", "null"]
+        subscriptionActive:
+          type: boolean
+        subscriptionStatus:
+          type: ["string", "null"]
+    Connection:
+      type: object
+      required:
+        - id
+        - kind
+        - label
+        - baseUrl
+        - hasCredentials
+        - createdAt
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+        label:
+          type: string
+        baseUrl:
+          type: string
+        hasCredentials:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    ConnectionInput:
+      type: object
+      required:
+        - kind
+        - label
+        - baseUrl
+      properties:
+        kind:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        baseUrl:
+          type: string
+          minLength: 1
+        apiKey:
+          type: string
+    ConnectionUpdate:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 1
+        baseUrl:
+          type: string
+          minLength: 1
+        apiKey:
+          type: ["string", "null"]
+    ConnectionHealth:
+      type: object
+      required:
+        - reachable
+      properties:
+        reachable:
+          type: boolean
+        statusCode:
+          type: ["integer", "null"]
+        latencyMs:
+          type: ["integer", "null"]
+        detail:
+          type: ["string", "null"]
+    ActionInput:
+      type: object
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          minLength: 1
+        params:
+          type: object
+          additionalProperties: true
+    ActionResult:
+      type: object
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+        data: {}
+        error:
+          type: ["string", "null"]
+    Plan:
+      type: ["object", "null"]
+      properties:
+        priceId:
+          type: string
+        productName:
+          type: string
+        amount:
+          type: integer
+        currency:
+          type: string
+        interval:
+          type: string
+    CheckoutSession:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string

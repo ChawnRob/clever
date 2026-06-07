@@ -920,7 +920,28 @@ export default function Home() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 py-16 relative z-10">
-        
+
+        {/* Top nav */}
+        <nav className="flex items-center justify-between mb-16">
+          <span className="font-mono text-lg font-bold uppercase tracking-tight text-primary">
+            Clever
+          </span>
+          <div className="flex items-center gap-2">
+            <a
+              href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/sign-in`}
+              className="px-4 py-2 rounded-md text-sm font-mono border border-border text-foreground hover:bg-accent transition-colors"
+            >
+              Se connecter
+            </a>
+            <a
+              href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/sign-up`}
+              className="px-4 py-2 rounded-md text-sm font-mono bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              Commencer
+            </a>
+          </div>
+        </nav>
+
         {/* Header */}
         <header className="mb-24 text-center">
           <motion.div
