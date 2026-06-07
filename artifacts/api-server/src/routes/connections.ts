@@ -16,7 +16,7 @@ import { checkHealth, runAction } from "../lib/instanceProxy";
 
 const router: IRouter = Router();
 
-router.use("/connections", requireAuth);
+router.use("/connections", requireAuth, requireSubscription);
 
 function toDto(connection: Connection) {
   return {
@@ -51,29 +51,25 @@ router.get("/connections", async (req, res): Promise<void> => {
   res.json(ListConnectionsResponse.parse(rows.map(toDto)));
 });
 
-router.post(
-  "/connections",
-  requireSubscription,
-  async (req, res): Promise<void> => {
-    const parsed = CreateConnectionBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
-      return;
-    }
-    const { kind, label, baseUrl, apiKey } = parsed.data;
-    const [row] = await db
-      .insert(connectionsTable)
-      .values({
-        userId: req.userId!,
-        kind,
-        label,
-        baseUrl,
-        credentialsEncrypted: apiKey ? encryptJson({ apiKey }) : null,
-      })
-      .returning();
-    res.status(201).json(GetConnectionResponse.parse(toDto(row)));
-  },
-);
+router.post("/connections", async (req, res): Promise<void> => {
+  const parsed = CreateConnectionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { kind, label, baseUrl, apiKey } = parsed.data;
+  const [row] = await db
+    .insert(connectionsTable)
+    .values({
+      userId: req.userId!,
+      kind,
+      label,
+      baseUrl,
+      credentialsEncrypted: apiKey ? encryptJson({ apiKey }) : null,
+    })
+    .returning();
+  res.status(201).json(GetConnectionResponse.parse(toDto(row)));
+});
 
 router.get("/connections/:id", async (req, res): Promise<void> => {
   const params = GetConnectionParams.safeParse(req.params);
@@ -145,51 +141,43 @@ router.delete("/connections/:id", async (req, res): Promise<void> => {
   res.sendStatus(204);
 });
 
-router.get(
-  "/connections/:id/health",
-  requireSubscription,
-  async (req, res): Promise<void> => {
-    const params = GetConnectionParams.safeParse(req.params);
-    if (!params.success) {
-      res.status(400).json({ error: params.error.message });
-      return;
-    }
-    const row = await loadOwned(req.userId!, params.data.id);
-    if (!row) {
-      res.status(404).json({ error: "Connection not found" });
-      return;
-    }
-    const result = await checkHealth(row);
-    res.json(result);
-  },
-);
+router.get("/connections/:id/health", async (req, res): Promise<void> => {
+  const params = GetConnectionParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const row = await loadOwned(req.userId!, params.data.id);
+  if (!row) {
+    res.status(404).json({ error: "Connection not found" });
+    return;
+  }
+  const result = await checkHealth(row);
+  res.json(result);
+});
 
-router.post(
-  "/connections/:id/action",
-  requireSubscription,
-  async (req, res): Promise<void> => {
-    const params = GetConnectionParams.safeParse(req.params);
-    if (!params.success) {
-      res.status(400).json({ error: params.error.message });
-      return;
-    }
-    const parsed = RunConnectionActionBody.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: parsed.error.message });
-      return;
-    }
-    const row = await loadOwned(req.userId!, params.data.id);
-    if (!row) {
-      res.status(404).json({ error: "Connection not found" });
-      return;
-    }
-    const result = await runAction(
-      row,
-      parsed.data.action,
-      (parsed.data.params as Record<string, unknown>) ?? {},
-    );
-    res.json(result);
-  },
-);
+router.post("/connections/:id/action", async (req, res): Promise<void> => {
+  const params = GetConnectionParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const parsed = RunConnectionActionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const row = await loadOwned(req.userId!, params.data.id);
+  if (!row) {
+    res.status(404).json({ error: "Connection not found" });
+    return;
+  }
+  const result = await runAction(
+    row,
+    parsed.data.action,
+    (parsed.data.params as Record<string, unknown>) ?? {},
+  );
+  res.json(result);
+});
 
 export default router;

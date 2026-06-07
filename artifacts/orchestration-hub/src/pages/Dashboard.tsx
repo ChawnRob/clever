@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { UserButton } from "@clerk/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useGetMe,
   useGetPlan,
   useListConnections,
   useCreateConnection,
+  useUpdateConnection,
   useDeleteConnection,
   useCreateCheckout,
   useCreateBillingPortal,
@@ -27,6 +28,10 @@ import {
   Play,
   CreditCard,
   ShieldCheck,
+  Pencil,
+  ExternalLink,
+  X,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,14 +45,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-
-const KIND_ACTIONS: Record<string, { value: string; label: string }[]> = {
-  ollama: [{ value: "list-models", label: "Lister les modèles" }],
-  n8n: [
-    { value: "list-workflows", label: "Lister les workflows" },
-    { value: "list-executions", label: "Lister les exécutions" },
-  ],
-};
+import { CONNECTABLE_TOOLS, getTool, KIND_ACTIONS } from "@/lib/catalog";
 
 function DashboardHeader() {
   return (
@@ -82,19 +80,18 @@ function Paywall() {
 
   const handleCheckout = () => {
     checkout.mutate(undefined, {
-        onSuccess: (data) => {
-          if (data.url) window.location.href = data.url;
-        },
-        onError: () => {
-          toast({
-            title: "Paiement indisponible",
-            description:
-              "La facturation n'est pas encore configurée. Réessayez plus tard.",
-            variant: "destructive",
-          });
-        },
+      onSuccess: (data) => {
+        if (data.url) window.location.href = data.url;
       },
-    );
+      onError: () => {
+        toast({
+          title: "Paiement indisponible",
+          description:
+            "La facturation n'est pas encore configurée. Réessayez plus tard.",
+          variant: "destructive",
+        });
+      },
+    });
   };
 
   return (
@@ -140,7 +137,21 @@ function Paywall() {
   );
 }
 
-function HealthBadge({ health }: { health: ConnectionHealth | undefined }) {
+function HealthBadge({
+  health,
+  loading,
+}: {
+  health: ConnectionHealth | undefined;
+  loading: boolean;
+}) {
+  if (loading && !health) {
+    return (
+      <Badge variant="secondary" className="gap-1">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        Vérification…
+      </Badge>
+    );
+  }
   if (!health) return null;
   if (health.reachable) {
     return (
@@ -153,8 +164,96 @@ function HealthBadge({ health }: { health: ConnectionHealth | undefined }) {
   return (
     <Badge variant="destructive" className="gap-1">
       <XCircle className="h-3 w-3" />
-      Injoignable
+      Hors ligne
     </Badge>
+  );
+}
+
+function EditConnectionForm({
+  connection,
+  onDone,
+}: {
+  connection: Connection;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const updateConn = useUpdateConnection();
+  const [label, setLabel] = useState(connection.label);
+  const [baseUrl, setBaseUrl] = useState(connection.baseUrl);
+  const [apiKey, setApiKey] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!label.trim() || !baseUrl.trim()) return;
+    updateConn.mutate(
+      {
+        id: connection.id,
+        data: {
+          label: label.trim(),
+          baseUrl: baseUrl.trim(),
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        },
+      },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({
+            queryKey: getListConnectionsQueryKey(),
+          });
+          toast({ title: "Connexion mise à jour" });
+          onDone();
+        },
+        onError: () => {
+          toast({
+            title: "Mise à jour impossible",
+            description: "Vérifiez vos informations et réessayez.",
+            variant: "destructive",
+          });
+        },
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label>Nom</Label>
+          <Input value={label} onChange={(e) => setLabel(e.target.value)} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>URL de base</Label>
+          <Input
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+            className="font-mono"
+          />
+        </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label>Clé API (laisser vide pour conserver)</Label>
+          <Input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={connection.hasCredentials ? "•••••••• (inchangée)" : "Aucune"}
+          />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={updateConn.isPending}>
+          {updateConn.isPending ? (
+            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+          ) : (
+            <Check className="mr-2 h-3 w-3" />
+          )}
+          Enregistrer
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+          <X className="mr-2 h-3 w-3" />
+          Annuler
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -162,27 +261,28 @@ function ConnectionCard({ connection }: { connection: Connection }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const deleteConn = useDeleteConnection();
-  const [health, setHealth] = useState<ConnectionHealth | undefined>();
-  const [checking, setChecking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [action, setAction] = useState<string>(
     KIND_ACTIONS[connection.kind]?.[0]?.value ?? "",
   );
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ActionResult | undefined>();
 
+  const tool = getTool(connection.kind);
+  const Icon = tool?.icon ?? Server;
   const actions = KIND_ACTIONS[connection.kind] ?? [];
 
-  const handleHealth = async () => {
-    setChecking(true);
-    try {
-      const res = await checkConnectionHealth(connection.id);
-      setHealth(res);
-    } catch {
-      setHealth({ reachable: false, statusCode: null, latencyMs: null, detail: null });
-    } finally {
-      setChecking(false);
-    }
-  };
+  const {
+    data: health,
+    isFetching: healthLoading,
+    refetch: refetchHealth,
+  } = useQuery<ConnectionHealth>({
+    queryKey: ["connection-health", connection.id],
+    queryFn: () => checkConnectionHealth(connection.id),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
 
   const handleAction = async () => {
     if (!action) return;
@@ -226,77 +326,117 @@ function ConnectionCard({ connection }: { connection: Connection }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate font-semibold text-foreground">
-              {connection.label}
-            </h3>
-            <Badge variant="secondary" className="font-mono text-xs uppercase">
-              {connection.kind}
-            </Badge>
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+            <Icon className="h-4 w-4 text-primary" />
           </div>
-          <p className="mt-1 truncate font-mono text-sm text-muted-foreground">
-            {connection.baseUrl}
-          </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="truncate font-semibold text-foreground">
+                {connection.label}
+              </h3>
+              <Badge variant="secondary" className="font-mono text-xs uppercase">
+                {tool?.name ?? connection.kind}
+              </Badge>
+            </div>
+            <p className="mt-1 truncate font-mono text-sm text-muted-foreground">
+              {connection.baseUrl}
+            </p>
+          </div>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={handleDelete}
-          disabled={deleteConn.isPending}
-          aria-label="Supprimer"
-        >
-          <Trash2 className="h-4 w-4 text-destructive" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            asChild
+            aria-label="Ouvrir l'instance"
+          >
+            <a
+              href={connection.baseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink className="h-4 w-4 text-muted-foreground" />
+            </a>
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setEditing((v) => !v)}
+            aria-label="Modifier"
+          >
+            <Pencil className="h-4 w-4 text-muted-foreground" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleDelete}
+            disabled={deleteConn.isPending}
+            aria-label="Supprimer"
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleHealth}
-          disabled={checking}
-        >
-          {checking ? (
-            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-          ) : (
-            <Activity className="mr-2 h-3 w-3" />
-          )}
-          Vérifier l'état
-        </Button>
-        <HealthBadge health={health} />
-      </div>
-
-      {actions.length > 0 && (
+      {editing ? (
         <div className="mt-4 border-t border-border pt-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={action} onValueChange={setAction}>
-              <SelectTrigger className="h-9 w-[220px]">
-                <SelectValue placeholder="Choisir une action" />
-              </SelectTrigger>
-              <SelectContent>
-                {actions.map((a) => (
-                  <SelectItem key={a.value} value={a.value}>
-                    {a.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button size="sm" onClick={handleAction} disabled={running}>
-              {running ? (
+          <EditConnectionForm
+            connection={connection}
+            onDone={() => setEditing(false)}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <HealthBadge health={health} loading={healthLoading} />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => refetchHealth()}
+              disabled={healthLoading}
+            >
+              {healthLoading ? (
                 <Loader2 className="mr-2 h-3 w-3 animate-spin" />
               ) : (
-                <Play className="mr-2 h-3 w-3" />
+                <Activity className="mr-2 h-3 w-3" />
               )}
-              Exécuter
+              Actualiser
             </Button>
           </div>
-          {result?.ok && (
-            <pre className="mt-3 max-h-56 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs text-muted-foreground">
-              {JSON.stringify(result.data, null, 2)}
-            </pre>
+
+          {actions.length > 0 && (
+            <div className="mt-4 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={action} onValueChange={setAction}>
+                  <SelectTrigger className="h-9 w-[220px]">
+                    <SelectValue placeholder="Choisir une action" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {actions.map((a) => (
+                      <SelectItem key={a.value} value={a.value}>
+                        {a.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button size="sm" onClick={handleAction} disabled={running}>
+                  {running ? (
+                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                  ) : (
+                    <Play className="mr-2 h-3 w-3" />
+                  )}
+                  Exécuter
+                </Button>
+              </div>
+              {result?.ok && (
+                <pre className="mt-3 max-h-56 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs text-muted-foreground">
+                  {JSON.stringify(result.data, null, 2)}
+                </pre>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );
@@ -310,6 +450,14 @@ function AddConnectionForm() {
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+
+  const selected = getTool(kind);
+
+  const handlePick = (toolKind: string) => {
+    setKind(toolKind);
+    const t = getTool(toolKind);
+    if (t?.defaultBaseUrl && !baseUrl.trim()) setBaseUrl(t.defaultBaseUrl);
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -353,25 +501,44 @@ function AddConnectionForm() {
         <Plus className="h-4 w-4 text-primary" />
         Ajouter une instance
       </h3>
+
+      <Label className="mb-2 block">Choisir un outil</Label>
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {CONNECTABLE_TOOLS.map((t) => {
+          const Icon = t.icon;
+          const active = t.kind === kind;
+          return (
+            <button
+              type="button"
+              key={t.kind}
+              onClick={() => handlePick(t.kind)}
+              className={`flex flex-col items-start gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                active
+                  ? "border-primary bg-primary/10"
+                  : "border-border bg-card hover:border-primary/40"
+              }`}
+            >
+              <Icon
+                className={`h-4 w-4 ${active ? "text-primary" : "text-muted-foreground"}`}
+              />
+              <span className="text-sm font-medium text-foreground">
+                {t.name}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t.description}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label>Type d'outil</Label>
-          <Select value={kind} onValueChange={setKind}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ollama">Ollama</SelectItem>
-              <SelectItem value="n8n">n8n</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
         <div className="space-y-1.5">
           <Label>Nom</Label>
           <Input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Mon serveur Ollama"
+            placeholder={`Mon serveur ${selected?.name ?? ""}`.trim()}
           />
         </div>
         <div className="space-y-1.5">
@@ -379,12 +546,14 @@ function AddConnectionForm() {
           <Input
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://ollama.mondomaine.com"
+            placeholder={selected?.defaultBaseUrl ?? "https://instance.mondomaine.com"}
             className="font-mono"
           />
         </div>
-        <div className="space-y-1.5">
-          <Label>Clé API (optionnel)</Label>
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label>
+            Clé API{selected?.needsApiKey ? "" : " (optionnel)"}
+          </Label>
           <Input
             type="password"
             value={apiKey}

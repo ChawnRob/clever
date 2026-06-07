@@ -23,3 +23,9 @@ infrastructure / cloud metadata. Flagged as severe in code review.
 **Also (paywall):** proxy endpoints that make outbound calls (health, action) must carry
 `requireSubscription` server-side — a frontend paywall alone lets an unsubscribed user
 with existing connections still drive outbound traffic.
+
+**Entitlement gating must be uniform across the whole resource router, not per-route.**
+Gating only create/proxy while leaving list/get/patch/delete open lets a non-subscribed
+user still enumerate and modify/delete their stored connections. Apply `requireSubscription`
+once via `router.use("/connections", requireAuth, requireSubscription)` rather than
+sprinkling it on individual handlers — code review rejected the per-route approach twice.
