@@ -337,16 +337,31 @@ export default function Home() {
     return null;
   };
 
-  // Restore the previously open tool, unless it belongs to a layer that would be
+  // Resolve a tool id to a Tool, unless it belongs to a layer that would be
   // faded/hidden by the active layer filter (avoids a confusing detached panel).
+  const resolveTool = (
+    id: string | null,
+    initialLayer: LayerId | null,
+  ): Tool | null => {
+    if (!id) return null;
+    const found = findToolById(id);
+    if (!found) return null;
+    if (initialLayer !== null && found.layerId !== initialLayer) return null;
+    return found.tool;
+  };
+
+  // Initialize the open tool from the URL query param, falling back to
+  // localStorage. URL takes precedence (matching getInitialLayer).
   const getInitialTool = (initialLayer: LayerId | null): Tool | null => {
+    const params = new URLSearchParams(window.location.search);
+    const urlTool = params.get("tool");
+    if (urlTool !== null) {
+      // A tool param is present — honor it exclusively, don't fall back
+      return resolveTool(urlTool, initialLayer);
+    }
+    // No URL param present — restore saved preference from localStorage
     try {
-      const storedId = localStorage.getItem("selectedTool");
-      if (!storedId) return null;
-      const found = findToolById(storedId);
-      if (!found) return null;
-      if (initialLayer !== null && found.layerId !== initialLayer) return null;
-      return found.tool;
+      return resolveTool(localStorage.getItem("selectedTool"), initialLayer);
     } catch {
       // localStorage unavailable — ignore
       return null;
@@ -423,8 +438,17 @@ export default function Home() {
     }
   }, [activeLayer]);
 
-  // Persist the currently open tool so it can be restored on the next visit
+  // Sync the open tool to the URL (so the panel is shareable/deep-linkable) and
+  // persist it to localStorage so it can be restored on the next visit
   useEffect(() => {
+    const url = new URL(window.location.href);
+    if (selectedTool) {
+      url.searchParams.set("tool", selectedTool.id);
+    } else {
+      url.searchParams.delete("tool");
+    }
+    window.history.replaceState({}, "", url.toString());
+
     try {
       if (selectedTool) {
         localStorage.setItem("selectedTool", selectedTool.id);
