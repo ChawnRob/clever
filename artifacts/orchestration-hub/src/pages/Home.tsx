@@ -383,6 +383,8 @@ export default function Home() {
   // PDF layout: "single" = all selected layers on one tall page (default),
   // "multi" = one selected layer per page (slide-deck mode)
   const [pdfPageMode, setPdfPageMode] = useState<"single" | "multi">("single");
+  // In "multi" (slide-deck) mode, prepend a branded title/cover page
+  const [pdfIncludeCover, setPdfIncludeCover] = useState(true);
   // PNG export resolution multiplier (1x / 2x / 3x). 2x is a sensible default —
   // crisp on screen without producing an unnecessarily large file.
   const [pngScale, setPngScale] = useState<1 | 2 | 3>(2);
@@ -546,6 +548,7 @@ export default function Home() {
       layerIds: LayerId[],
       caption = "",
       pageMode: "single" | "multi" = "single",
+      includeCover = true,
     ) => {
       if (!diagramRef.current || layerIds.length === 0) return;
       const sorted = [...layerIds].sort((a, b) => a - b);
@@ -670,8 +673,114 @@ export default function Home() {
         );
       };
 
+      // Draws a branded title/cover page for slide-deck (multi) exports.
+      // Lists every included layer so the deck opens like a finished presentation.
+      const drawCoverPage = (doc: jsPDF, coverHeight: number) => {
+        // Dark background
+        doc.setFillColor(9, 9, 11);
+        doc.rect(0, 0, pageWidth, coverHeight, "F");
+
+        // Subtle accent rule across the top
+        doc.setFillColor(255, 60, 0);
+        doc.rect(0, 0, pageWidth, 4, "F");
+
+        // Large logo mark (orange rounded square, matching the brand favicon)
+        const logoSize = 56;
+        const logoY = margin + 24;
+        doc.setFillColor(255, 60, 0);
+        doc.roundedRect(margin, logoY, logoSize, logoSize, 12, 12, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(32);
+        doc.setTextColor(255, 255, 255);
+        doc.text("C", margin + logoSize / 2, logoY + logoSize / 2 + 12, {
+          align: "center",
+        });
+
+        // Generation date (top-right)
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(11);
+        doc.setTextColor(161, 161, 170);
+        doc.text(generatedAt, pageWidth - margin, margin + 20, {
+          align: "right",
+        });
+
+        // Title block
+        let cursorY = logoY + logoSize + 64;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(54);
+        doc.setTextColor(255, 255, 255);
+        doc.text("CLEVER", margin, cursorY);
+
+        cursorY += 30;
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(14);
+        doc.setTextColor(161, 161, 170);
+        doc.text(
+          "Votre stack souverain — du mot de passe au multi-agent",
+          margin,
+          cursorY,
+        );
+
+        // Optional caption / note (e.g. project or client name)
+        if (cleanCaption) {
+          cursorY += 26;
+          doc.setFont("helvetica", "italic");
+          doc.setFontSize(13);
+          doc.setTextColor(212, 212, 216);
+          doc.text(cleanCaption, margin, cursorY);
+        }
+
+        // Overview heading
+        cursorY += 56;
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.setTextColor(110, 231, 183);
+        const overviewLabel =
+          sorted.length === LAYERS.length
+            ? "TOUTES LES COUCHES"
+            : `${sorted.length} COUCHE${sorted.length > 1 ? "S" : ""} INCLUSE${
+                sorted.length > 1 ? "S" : ""
+              }`;
+        doc.text(overviewLabel, margin, cursorY);
+
+        // List of included layers
+        cursorY += 22;
+        const includedLayers = LAYERS.filter((l) => sorted.includes(l.id));
+        for (const layer of includedLayers) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(12);
+          doc.setTextColor(244, 244, 245);
+          doc.text(`Layer 0${layer.id}`, margin, cursorY);
+          doc.setFont("helvetica", "normal");
+          doc.setTextColor(161, 161, 170);
+          doc.text(layer.name, margin + 70, cursorY);
+          cursorY += 20;
+        }
+
+        // Footer
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        doc.setTextColor(113, 113, 122);
+        doc.text(
+          "Stack 100% open-source · Self-hosted · Souverain",
+          margin,
+          coverHeight - margin + 4,
+        );
+      };
+
       try {
         let doc: jsPDF | null = null;
+
+        // Slide-deck mode opens with an optional branded cover page
+        if (pageMode === "multi" && includeCover) {
+          const coverHeight = 600;
+          doc = new jsPDF({
+            orientation: pageWidth >= coverHeight ? "landscape" : "portrait",
+            unit: "pt",
+            format: [pageWidth, coverHeight],
+          });
+          drawCoverPage(doc, coverHeight);
+        }
 
         for (const group of pageGroups) {
           // Re-render the diagram showing ONLY this group's layers, then wait for
@@ -1154,6 +1263,38 @@ export default function Home() {
                       </span>
                     </button>
                     </div>
+
+                    {/* Cover page toggle — only relevant for slide-deck mode */}
+                    {pdfPageMode === "multi" && (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={pdfIncludeCover}
+                        onClick={() => setPdfIncludeCover((v) => !v)}
+                        data-testid="pdf-cover-toggle"
+                        className="mt-2 w-full flex items-center justify-between gap-3 p-3 rounded-lg border border-border bg-background hover:border-muted-foreground/40 text-left transition-all"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-sm font-medium">
+                            Page de garde
+                          </span>
+                          <span className="block text-[10px] text-muted-foreground leading-tight">
+                            Titre, date et liste des couches
+                          </span>
+                        </span>
+                        <span
+                          className={`shrink-0 w-9 h-5 rounded-full p-0.5 transition-colors ${
+                            pdfIncludeCover ? "bg-primary" : "bg-muted"
+                          }`}
+                        >
+                          <span
+                            className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                              pdfIncludeCover ? "translate-x-4" : "translate-x-0"
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -1240,12 +1381,13 @@ export default function Home() {
                       const format = exportFormat;
                       const caption = pdfCaption;
                       const mode = pdfPageMode;
+                      const includeCover = pdfIncludeCover;
                       const scale = pngScale;
                       setExportFormat(null);
                       if (format === "png") {
                         handleExportPng(layers, caption, scale);
                       } else {
-                        handleExportPdf(layers, caption, mode);
+                        handleExportPdf(layers, caption, mode, includeCover);
                       }
                     }}
                     disabled={exportSelection.size === 0}
