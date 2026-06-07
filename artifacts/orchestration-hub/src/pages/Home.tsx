@@ -34,6 +34,8 @@ import {
   Check,
   FileDown,
   Layers,
+  ChevronUp,
+  ChevronDown,
 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { Badge } from "@/components/ui/badge";
@@ -377,6 +379,11 @@ export default function Home() {
   // target format ("png" or "pdf"). Null means the dialog is closed.
   const [exportFormat, setExportFormat] = useState<"png" | "pdf" | null>(null);
   const [exportSelection, setExportSelection] = useState<Set<LayerId>>(new Set());
+  // Display/export order of the layers in the dialog. Defaults to numeric order;
+  // users can reorder (up/down) to control slide-deck page sequence ("multi" PDF).
+  const [exportOrder, setExportOrder] = useState<LayerId[]>(() =>
+    LAYERS.map((l) => l.id),
+  );
   // Optional caption/note printed under the PDF header (e.g. client or project name)
   const PDF_CAPTION_MAX = 80;
   const [pdfCaption, setPdfCaption] = useState("");
@@ -400,6 +407,7 @@ export default function Home() {
           ? new Set<LayerId>([activeLayer])
           : new Set<LayerId>(LAYERS.map((l) => l.id));
       setExportSelection(initial);
+      setExportOrder(LAYERS.map((l) => l.id));
       setExportFormat(format);
     },
     [activeLayer],
@@ -421,6 +429,27 @@ export default function Home() {
         : new Set<LayerId>(LAYERS.map((l) => l.id)),
     );
   }, []);
+
+  // Move a selected layer up/down among the other selected layers, controlling
+  // the slide-deck page order. Swaps with the nearest selected neighbor so any
+  // currently unselected layers in between are skipped over.
+  const moveExportLayer = useCallback(
+    (id: LayerId, dir: -1 | 1) => {
+      setExportOrder((prev) => {
+        const idx = prev.indexOf(id);
+        if (idx === -1) return prev;
+        let j = idx + dir;
+        while (j >= 0 && j < prev.length && !exportSelection.has(prev[j])) {
+          j += dir;
+        }
+        if (j < 0 || j >= prev.length) return prev;
+        const next = [...prev];
+        [next[idx], next[j]] = [next[j], next[idx]];
+        return next;
+      });
+    },
+    [exportSelection],
+  );
 
   // Sync active layer to URL and persist the preference to localStorage
   useEffect(() => {
@@ -551,6 +580,10 @@ export default function Home() {
       includeCover = true,
     ) => {
       if (!diagramRef.current || layerIds.length === 0) return;
+      // Preserve the caller's chosen order for slide-deck page sequencing.
+      const ordered = [...layerIds];
+      // Numeric order is still used for filenames and summary labels so those
+      // stay stable regardless of how the user arranged the deck.
       const sorted = [...layerIds].sort((a, b) => a - b);
       // Collapse whitespace and clamp length so the caption never overflows the header
       const cleanCaption = caption
@@ -563,7 +596,7 @@ export default function Home() {
       // single -> one page containing every selected layer (existing behavior)
       // multi  -> one page per selected layer (slide-deck mode)
       const pageGroups: LayerId[][] =
-        pageMode === "multi" ? sorted.map((id) => [id]) : [sorted];
+        pageMode === "multi" ? ordered.map((id) => [id]) : [sorted];
 
       // Page geometry (points) — header grows to fit an optional caption line
       const margin = 40;
@@ -1315,49 +1348,96 @@ export default function Home() {
               {/* Layer checkboxes */}
               <ScrollArea className="flex-1 px-6 py-4">
                 <div className="flex flex-col gap-2">
-                  {LAYERS.map((layer) => {
-                    const checked = exportSelection.has(layer.id);
-                    return (
-                      <button
-                        key={layer.id}
-                        onClick={() => toggleExportLayer(layer.id)}
-                        data-testid={`pdf-layer-${layer.id}`}
-                        aria-pressed={checked}
-                        className={`flex items-center gap-3 p-3 rounded-lg border text-left transition-all ${
-                          checked
-                            ? "border-primary/40 bg-primary/5"
-                            : "border-border bg-background hover:border-muted-foreground/40"
-                        }`}
-                      >
-                        <span
-                          className={`shrink-0 w-5 h-5 rounded flex items-center justify-center border transition-colors ${
+                  {(() => {
+                    // Reordering only changes the output in slide-deck mode, so
+                    // surface the controls there. The relative order of selected
+                    // layers is what drives the page sequence.
+                    const reorderable =
+                      exportFormat === "pdf" && pdfPageMode === "multi";
+                    const selectedOrdered = exportOrder.filter((id) =>
+                      exportSelection.has(id),
+                    );
+                    return exportOrder.map((layerId) => {
+                      const layer = LAYERS.find((l) => l.id === layerId);
+                      if (!layer) return null;
+                      const checked = exportSelection.has(layer.id);
+                      const selIdx = selectedOrdered.indexOf(layer.id);
+                      const showReorder = reorderable && checked;
+                      const isFirstSelected = selIdx === 0;
+                      const isLastSelected =
+                        selIdx === selectedOrdered.length - 1;
+                      return (
+                        <div
+                          key={layer.id}
+                          className={`flex items-center gap-2 rounded-lg border transition-all ${
                             checked
-                              ? "bg-primary border-primary text-primary-foreground"
-                              : "border-border bg-card"
+                              ? "border-primary/40 bg-primary/5"
+                              : "border-border bg-background hover:border-muted-foreground/40"
                           }`}
                         >
-                          {checked && <Check className="w-3.5 h-3.5" />}
-                        </span>
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{
-                            backgroundColor: `var(--color-layer-${layer.id})`,
-                          }}
-                        />
-                        <span className="min-w-0">
-                          <span
-                            className="block font-mono text-[10px] uppercase tracking-wider"
-                            style={{ color: `var(--color-layer-${layer.id})` }}
+                          <button
+                            onClick={() => toggleExportLayer(layer.id)}
+                            data-testid={`pdf-layer-${layer.id}`}
+                            aria-pressed={checked}
+                            className="flex flex-1 min-w-0 items-center gap-3 p-3 text-left"
                           >
-                            Layer 0{layer.id}
-                          </span>
-                          <span className="block text-sm font-medium truncate">
-                            {layer.name}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
+                            <span
+                              className={`shrink-0 w-5 h-5 rounded flex items-center justify-center border transition-colors ${
+                                checked
+                                  ? "bg-primary border-primary text-primary-foreground"
+                                  : "border-border bg-card"
+                              }`}
+                            >
+                              {checked && <Check className="w-3.5 h-3.5" />}
+                            </span>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: `var(--color-layer-${layer.id})`,
+                              }}
+                            />
+                            <span className="min-w-0">
+                              <span
+                                className="block font-mono text-[10px] uppercase tracking-wider"
+                                style={{
+                                  color: `var(--color-layer-${layer.id})`,
+                                }}
+                              >
+                                Layer 0{layer.id}
+                              </span>
+                              <span className="block text-sm font-medium truncate">
+                                {layer.name}
+                              </span>
+                            </span>
+                          </button>
+                          {showReorder && (
+                            <div className="flex flex-col shrink-0 pr-2">
+                              <button
+                                type="button"
+                                onClick={() => moveExportLayer(layer.id, -1)}
+                                disabled={isFirstSelected}
+                                data-testid={`pdf-layer-move-up-${layer.id}`}
+                                aria-label={`Monter ${layer.name}`}
+                                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                              >
+                                <ChevronUp className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveExportLayer(layer.id, 1)}
+                                disabled={isLastSelected}
+                                data-testid={`pdf-layer-move-down-${layer.id}`}
+                                aria-label={`Descendre ${layer.name}`}
+                                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                              >
+                                <ChevronDown className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               </ScrollArea>
 
@@ -1377,7 +1457,9 @@ export default function Home() {
                   </button>
                   <button
                     onClick={() => {
-                      const layers = [...exportSelection];
+                      const layers = exportOrder.filter((id) =>
+                        exportSelection.has(id),
+                      );
                       const format = exportFormat;
                       const caption = pdfCaption;
                       const mode = pdfPageMode;
